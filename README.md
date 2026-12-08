@@ -52,7 +52,7 @@
 
 ```powershell
 # 1. 装（桌面端把 web 换成 desktop）
-dsh plugin --profile web add @xiaofanzhao/dsh-plugin-knowledge-base@0.4.3
+dsh plugin --profile web add @xiaofanzhao/dsh-plugin-knowledge-base@0.5.0
 ```
 
 ```
@@ -82,7 +82,7 @@ dsh plugin --profile web add @xiaofanzhao/dsh-plugin-knowledge-base@0.4.3
 ### 方式一：从 npm 装（推荐）
 
 ```powershell
-dsh plugin --profile web add @xiaofanzhao/dsh-plugin-knowledge-base@0.4.3
+dsh plugin --profile web add @xiaofanzhao/dsh-plugin-knowledge-base@0.5.0
 ```
 
 已发布在 npm：[`@xiaofanzhao/dsh-plugin-knowledge-base`](https://www.npmjs.com/package/@xiaofanzhao/dsh-plugin-knowledge-base)
@@ -90,7 +90,7 @@ dsh plugin --profile web add @xiaofanzhao/dsh-plugin-knowledge-base@0.4.3
 一条命令就够：它会把包装进 profile、把包名写进 `dsh.profile.bundles`，profile 启动时再合并包内自带的 `cordis.patch.yml`。**不需要手改任何 profile 文件**。
 
 - 装哪个 profile 就把 `web` 换成你的（桌面端是 `desktop`）
-- 升级：把版本号换成新的（如 `@0.4.3`）再执行一次，详见 [升级与备份](#升级与备份)
+- 升级：把版本号换成新的（如 `@0.5.0`）再执行一次，详见 [升级与备份](#升级与备份)
 - 卸载：`dsh plugin --profile web remove @xiaofanzhao/dsh-plugin-knowledge-base`
 
 > 如果提示 `E404 / 找不到这个版本`，说明该版本还没发布到 npm，先用方式二。
@@ -126,7 +126,7 @@ plugin_manager install_bundle "C:\path\to\dsh-plugin-knowledge-base"
 Copy-Item "$env:USERPROFILE\.dsh\kb" "$env:USERPROFILE\.dsh\kb-backup-$(Get-Date -Format yyyyMMdd-HHmmss)" -Recurse
 
 # 2. 升级到指定版本
-dsh plugin --profile desktop add @xiaofanzhao/dsh-plugin-knowledge-base@0.4.3
+dsh plugin --profile desktop add @xiaofanzhao/dsh-plugin-knowledge-base@0.5.0
 ```
 
 两个容易踩的点：
@@ -152,8 +152,8 @@ dsh plugin --profile desktop add @xiaofanzhao/dsh-plugin-knowledge-base@0.4.3
 ### 1. 本地打包自测（不需要发布）
 
 ```powershell
-npm pack                     # 产出 xiaofanzhao-dsh-plugin-knowledge-base-0.4.3.tgz（29 个文件，约 132 KB）
-dsh plugin --profile kbtest add .\xiaofanzhao-dsh-plugin-knowledge-base-0.4.3.tgz
+npm pack                     # 产出 xiaofanzhao-dsh-plugin-knowledge-base-0.5.0.tgz（29 个文件，约 132 KB）
+dsh plugin --profile kbtest add .\xiaofanzhao-dsh-plugin-knowledge-base-0.5.0.tgz
 ```
 
 装完打开 `~/.dsh/profiles/kbtest/package.json`，应该能看到包名被自动追加进 bundles：
@@ -175,7 +175,7 @@ npm publish --access public      # 作用域包（@xxx/yyy）必须带 --access 
 发布后任何人：
 
 ```powershell
-dsh plugin --profile web add @xiaofanzhao/dsh-plugin-knowledge-base@0.4.3
+dsh plugin --profile web add @xiaofanzhao/dsh-plugin-knowledge-base@0.5.0
 ```
 
 ### 3. 自动发布（可选）

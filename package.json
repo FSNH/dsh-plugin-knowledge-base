@@ -1,66 +1,65 @@
 {
-  "name": "@xiaofanzhao/dsh-plugin-knowledge-base",
-  "version": "0.4.3",
-  "description": "个人知识库：树状目录、文件上传与在线查看、全文检索（含 PDF 与中文），AI 可通过工具检索并针对文档对话。",
-  "type": "module",
-  "main": "./index.js",
-  "exports": {
-    ".": "./index.js",
-    "./client": "./client.js",
-    "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg",
-    "./package.json": "./package.json"
-  },
-  "files": [
-    "index.js",
-    "client.js",
-    "cordis.patch.yml",
-    "lib",
-    "locale",
-    "docs",
-    "CHANGELOG.md",
-    "icon.svg"
-  ],
-  "keywords": [
-    "deepseek-harness",
-    "dsh",
-    "dsh-plugin",
-    "knowledge-base",
-    "rag",
-    "full-text-search"
-  ],
-  "author": "FSNH",
-  "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/FSNH/dsh-plugin-knowledge-base.git"
-  },
-  "homepage": "https://github.com/FSNH/dsh-plugin-knowledge-base#readme",
-  "bugs": {
-    "url": "https://github.com/FSNH/dsh-plugin-knowledge-base/issues"
-  },
-  "engines": {
-    "node": ">=24"
-  },
-  "publishConfig": {
-    "access": "public",
-    "registry": "https://registry.npmjs.org/"
-  },
-  "dependencies": {
-    "pdfjs-dist": "^4.10.38"
-  },
-  "dsh": {
-    "manifestVersion": 1,
-    "bundle": {
-      "patch": "./cordis.patch.yml"
-    },
-    "client": {
-      "platform": "web",
-      "immediately": true,
-      "inject": [
-        "@deepseek-ai/dsh-client-ui-layout",
-        "@deepseek-ai/dsh-client-ui-sidebar"
-      ]
-    }
-  }
+	"name": "@xiaofanzhao/dsh-plugin-knowledge-base",
+	"version": "0.5.0",
+	"description": "个人知识库：树状目录、文件上传与在线查看、全文检索（含 PDF 与中文），AI 可通过工具检索并针对文档对话。",
+	"type": "module",
+	"main": "./index.js",
+	"exports": {
+		".": "./index.js",
+		"./client": "./client.js",
+		"./locale/*.json": "./locale/*.json",
+		"./icon": "./icon.svg",
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"index.js",
+		"client.js",
+		"cordis.patch.yml",
+		"lib",
+		"locale",
+		"CHANGELOG.md",
+		"icon.svg"
+	],
+	"keywords": [
+		"deepseek-harness",
+		"dsh",
+		"dsh-plugin",
+		"knowledge-base",
+		"rag",
+		"full-text-search"
+	],
+	"author": "FSNH",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/FSNH/dsh-plugin-knowledge-base.git"
+	},
+	"homepage": "https://github.com/FSNH/dsh-plugin-knowledge-base#readme",
+	"bugs": {
+		"url": "https://github.com/FSNH/dsh-plugin-knowledge-base/issues"
+	},
+	"engines": {
+		"node": ">=24"
+	},
+	"publishConfig": {
+		"access": "public",
+		"registry": "https://registry.npmjs.org/"
+	},
+	"dependencies": {
+		"pdfjs-dist": "^4.10.38"
+	},
+	"dsh": {
+		"manifestVersion": 1,
+		"bundle": {
+			"patch": "./cordis.patch.yml"
+		},
+		"client": {
+			"platform": "web",
+			"immediately": true,
+			"inject": [
+				"@deepseek-ai/dsh-client-ui-layout",
+				"@deepseek-ai/dsh-client-ui-sidebar"
+			]
+		}
+	}
 }
