@@ -20,6 +20,7 @@ import { createMediaToolkit } from './lib/media.mjs';
 import { createChunkedUpload } from './lib/upload.mjs';
 import { createAsrClient } from './lib/asr.mjs';
 import { createKnowledgeBaseTools } from './lib/tools.mjs';
+import { createLocalUploader } from './lib/uploader.mjs';
 import { createSettingsStore } from './lib/settings.mjs';
 import { createVisionClient } from './lib/vision.mjs';
 import { createRoutes } from './lib/routes.mjs';
@@ -116,7 +117,9 @@ export function apply(ctx, config = {}) {
 	}
 
 	// ── 模型工具 ───────────────────────────────────────────────────────────
-	const tools = createKnowledgeBaseTools({ store, index, pipeline, exam });
+	// 会话内上传：读本地文件 / 文本，走和面板上传一致的入库流程
+	const uploader = createLocalUploader({ store, pipeline, previewer, vision, config, logger });
+	const tools = createKnowledgeBaseTools({ store, index, pipeline, exam, uploader });
 	if (typeof ctx.inject === 'function') {
 		ctx.inject(['tools'], (toolCtx) => {
 			for (const definition of tools) {

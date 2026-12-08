@@ -287,8 +287,16 @@ git push origin v0.4.1
 | `kb_topic_list` | 列已保存的学习主题，避免重复建 | — |
 | `kb_exam_log` | 记录对练：开始一场 / 记一道题 / 收尾写结论 | `action`、`topicId?`、`runId?`、`question?`、`answer?`、`score?`、`comment?`、`verdict?`、`summary?` |
 | `kb_quiz_save` | 把单选/多选题存进题库（同题干自动去重） | `topicId`、`stem`、`options`、`answer`、`explanation?`、`kpTitle?` |
+| `kb_upload` | **把文件或对话里生成的文本存进知识库**（走和面板一样的入库流程） | `paths[]` 或 `content` + `name`、`kbId?` / `kbName?`、`folder?`、`createKb?`、`onConflict?`、`wait?` |
 
 库非空时会自动注入一段系统提示，告诉模型这套工具怎么用；库为空时什么都不加。
+
+### `kb_upload` 的两条硬规矩
+
+1. **不确定放哪个库就先问**：调用时不带 `kbId` / `kbName`，会返回候选库清单（或「还没有知识库」），模型据此询问用户；新建库必须用户同意，传 `createKb: true`，且库名不能与已有库重复。
+2. **同名文件也要先问**：目标位置已有同名文件时返回 `needsDecision: "nameConflict"`，等用户选「覆盖 / 改名保留两份 / 跳过」，再带 `onConflict` 重调。
+
+同名但内容相同会按 sha256 直接复用，不再打扰。
 
 ## 配置
 

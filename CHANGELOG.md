@@ -3,6 +3,17 @@
 本文件记录每个版本改了什么。日期为发布日期（本地时区）。
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [未发布]
+
+### 新增
+- **`kb_upload`：在对话里把文件存进知识库**
+  - 两种来源：`paths`（本地文件绝对路径，可批量）或 `content` + `name`（把对话里生成的内容直接落成 md/txt/json/csv 文件）
+  - 走和面板上传完全一致的流程：sha256 去重、新建节点、排队解析、Office 预览预热；支持 `folder`（如 `2026/周报`，自动逐级创建）
+  - **不确定放哪个库就先问**：不带目标返回候选库清单或「还没有知识库」，不自己猜、不自己建库；建库需 `createKb: true` 且库名不能重复
+  - **同名文件也要先问**：返回 `needsDecision: "nameConflict"`，用户选「覆盖 / 改名 / 跳过」后带 `onConflict` 重调
+  - 单文件失败（不存在 / 是文件夹 / 类型不支持 / 超上限）只记 `skipped`，不影响同批其它文件
+  - 新增 `lib/uploader.mjs` 与 `test/upload-tool.mjs`（10 组用例）
+
 ## [0.5.0] - 2026-12-08
 
 ### 新增
