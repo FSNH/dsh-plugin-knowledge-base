@@ -80,7 +80,7 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 				baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
 				models: { embedding: 'text-embedding-v4', vision: 'qwen3-vl-plus', asr: '' },
 				caps: { embedding: true, vision: true, asr: false },
-				hint: '百炼的兼容模式覆盖向量和视觉；语音要用它自家的 paraformer，本插件暂不支持',
+				hint: '兼容模式：向量用 text-embedding-v4，图片用 qwen3-vl-plus',
 				unsupportedHint: '百炼的语音转写走千问 ASR，去「语音转写」页把类型选成「阿里云百炼（千问 ASR）」',
 			},
 			{
@@ -88,23 +88,23 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 				baseUrl: 'https://api.openai.com/v1',
 				models: { embedding: 'text-embedding-3-small', vision: 'gpt-4o-mini', asr: 'whisper-1' },
 				caps: { embedding: true, vision: true, asr: true },
-				hint: '三项都支持，按量计费',
+				hint: '向量、图片、语音都支持，按量计费',
 			},
 			{
 				id: 'groq', label: 'Groq',
 				baseUrl: 'https://api.groq.com/openai/v1',
 				models: { embedding: '', vision: '', asr: 'whisper-large-v3' },
 				caps: { embedding: false, vision: false, asr: true },
-				hint: 'Groq 主推语音转写，有免费额度；向量和视觉请另配',
+				hint: '这页用不上（Groq 只做语音转写），请换一家',
 			},
 			{
 				id: 'siliconflow', label: '硅基流动',
 				baseUrl: 'https://api.siliconflow.cn/v1',
 				models: { embedding: 'BAAI/bge-m3', vision: '', asr: 'FunAudioLLM/SenseVoiceSmall' },
 				caps: { embedding: true, vision: false, asr: true },
-				hint: '向量和语音可用；视觉模型按需自填',
+				hint: '向量用 BAAI/bge-m3；图片模型按需自填',
 			},
-			{ id: 'custom', label: '自定义', baseUrl: '', models: {}, caps: {}, hint: '手填接口地址和模型名' },
+			{ id: 'custom', label: '自定义', baseUrl: '', models: {}, caps: {}, hint: '自己填接口地址和模型名' },
 		];
 		// 视频 / 音频：播放器 + 时长徽标（metadata 由宿主 ffprobe 给出）
 		const VIDEO_EXT = ['mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'wmv', 'flv', 'ts', 'm2ts', 'mpg', 'mpeg', '3gp'];
@@ -2946,7 +2946,7 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 			const paneConnection = h('section', { className: 'dsh-kb-card' },
 				h('h4', null, '模型配置（地址与 Key）'),
 				h('p', { className: 'dsh-kb-hint' },
-					'填一次，下面的向量检索和图片理解可以沿用。语音转写常是另一家服务，在它那页单独配。'),
+					'向量检索和图片理解共用这套地址和 Key；语音转写可以在它那页勾「沿用」，也可以单独填。'),
 				connForm
 					? h('div', { className: 'dsh-kb-form' },
 						field('类型', presetSelect(connForm, setConnForm, 'embedding'),
