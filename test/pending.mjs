@@ -103,6 +103,16 @@ function drainPending() {
 	for (const leftover of pending.list()) pending.settle(leftover.id, { ok: false, cancelled: true });
 }
 
+// ── 1.5 轮询诊断 ──────────────────────────────────────────
+console.log('\n[1.5] 面板轮询诊断');
+{
+	const before = pending.stats().pollCount;
+	await request('GET', '/pending');
+	const after = pending.stats();
+	check('拉一次 /pending 计数 +1', after.pollCount > before, `${before} → ${after.pollCount}`);
+	check('记录了最近一次时间', after.lastPollAt > 0, String(after.lastPollAt));
+}
+
 // ── 2. GET /pending ────────────────────────────────────────
 console.log('\n[2] 面板取任务');
 {

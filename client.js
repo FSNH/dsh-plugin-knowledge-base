@@ -608,7 +608,14 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 						} else if (active.kind === 'upload' && !items.some((row) => row.id === active.item?.id)) {
 							patch({ dialog: null });
 						}
-					} catch { /* 面板没连上就等下一轮 */ }
+					} catch (error) {
+						// 以前这里静默吞掉，导致「有任务但没弹窗」完全看不出原因
+						const now = Date.now();
+						if (!window.__kbPendingWarnAt || now - window.__kbPendingWarnAt > 30000) {
+							window.__kbPendingWarnAt = now;
+							patch({ notice: `拉取待确认任务失败：${error.message || error}`, noticeTone: 'bad' });
+						}
+					}
 				};
 				const timer = setInterval(tick, 2500);
 				tick();
