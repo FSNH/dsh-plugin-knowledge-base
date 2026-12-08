@@ -28,6 +28,87 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 	'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'py', 'java', 'go', 'rs', 'c', 'h', 'cpp', 'hpp',
 	'cs', 'rb', 'php', 'sh', 'ps1', 'sql', 'css', 'scss', 'xml', 'toml', 'ini', 'conf'];
 		const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'];
+		// 语音转写专用预设（每家协议不同，provider 决定走哪条分支）
+		const ASR_PRESETS = [
+			{
+				id: 'qwen', label: '阿里云百炼（千问 ASR）', provider: 'qwen',
+				baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+				model: 'qwen3-asr-flash',
+				hint: '百炼 Key 即可用；时间轴按句估算',
+			},
+			{
+				id: 'volc', label: '字节 豆包（火山引擎）', provider: 'volc',
+				baseUrl: 'https://openspeech.bytedance.com',
+				model: 'volc.bigasr.auc_turbo',
+				hint: '逐句时间轴；Key 填 appid:token',
+			},
+			{
+				id: 'groq', label: 'Groq（Whisper）', provider: 'openai',
+				baseUrl: 'https://api.groq.com/openai/v1',
+				model: 'whisper-large-v3',
+				hint: '时间轴精确；国外服务',
+			},
+			{
+				id: 'openai', label: 'OpenAI（Whisper）', provider: 'openai',
+				baseUrl: 'https://api.openai.com/v1',
+				model: 'whisper-1',
+			},
+			{
+				id: 'siliconflow', label: '硅基流动', provider: 'openai',
+				baseUrl: 'https://api.siliconflow.cn/v1',
+				model: 'FunAudioLLM/SenseVoiceSmall',
+			},
+			{ id: 'custom', label: '自定义', provider: 'openai', baseUrl: '', model: '' },
+		];
+
+		// 保存后重新打开：根据 provider + baseUrl 反推该选中哪个类型
+		const asrPresetOf = (formValue) => {
+			if (!formValue) return 'qwen';
+			const provider = formValue.provider || 'qwen';
+			const baseUrl = String(formValue.baseUrl || '').replace(/\/+$/, '');
+			const same = ASR_PRESETS.filter((item) => item.provider === provider);
+			const exact = same.find((item) => item.baseUrl && item.baseUrl.replace(/\/+$/, '') === baseUrl);
+			if (exact) return exact.id;
+			if (same.length) return same[0].id;
+			return 'custom';
+		};
+
+		// 模型服务商预设：类型一选，接口和默认模型自动填好
+		const MODEL_PRESETS = [
+			{
+				id: 'dashscope', label: '阿里云百炼',
+				baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+				models: { embedding: 'text-embedding-v4', vision: 'qwen3-vl-plus', asr: '' },
+				caps: { embedding: true, vision: true, asr: false },
+				hint: '百炼的兼容模式覆盖向量和视觉；语音要用它自家的 paraformer，本插件暂不支持',
+				unsupportedHint: '百炼的语音转写走千问 ASR，去「语音转写」页把类型选成「阿里云百炼（千问 ASR）」',
+			},
+			{
+				id: 'openai', label: 'OpenAI',
+				baseUrl: 'https://api.openai.com/v1',
+				models: { embedding: 'text-embedding-3-small', vision: 'gpt-4o-mini', asr: 'whisper-1' },
+				caps: { embedding: true, vision: true, asr: true },
+				hint: '三项都支持，按量计费',
+			},
+			{
+				id: 'groq', label: 'Groq',
+				baseUrl: 'https://api.groq.com/openai/v1',
+				models: { embedding: '', vision: '', asr: 'whisper-large-v3' },
+				caps: { embedding: false, vision: false, asr: true },
+				hint: 'Groq 主推语音转写，有免费额度；向量和视觉请另配',
+			},
+			{
+				id: 'siliconflow', label: '硅基流动',
+				baseUrl: 'https://api.siliconflow.cn/v1',
+				models: { embedding: 'BAAI/bge-m3', vision: '', asr: 'FunAudioLLM/SenseVoiceSmall' },
+				caps: { embedding: true, vision: false, asr: true },
+				hint: '向量和语音可用；视觉模型按需自填',
+			},
+			{ id: 'custom', label: '自定义', baseUrl: '', models: {}, caps: {}, hint: '手填接口地址和模型名' },
+		];
+		// 视频 / 音频：播放器 + 时长徽标（metadata 由宿主 ffprobe 给出）
+		const VIDEO_EXT = ['mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'wmv', 'flv', 'ts', 'm2ts', 'mpg', 'mpeg', '3gp'];
+		const AUDIO_EXT = ['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'oga', 'opus', 'wma', 'ape', 'amr', 'aiff'];
 		// Chromium PDF 阅读器的参数：适应宽度 + 收起缩略图栏
 		const PDF_FRAGMENT = '#view=FitH&navpanes=0';
 
@@ -49,6 +130,22 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 			if (delta < 3600000) return `${Math.floor(delta / 60000)} 分钟前`;
 			if (delta < 86400000) return `${Math.floor(delta / 3600000)} 小时前`;
 			return new Date(value).toLocaleDateString();
+		}
+
+		const extOfDoc = (doc) => String(doc?.ext || '').toLowerCase();
+		const isVideo = (doc) => VIDEO_EXT.includes(extOfDoc(doc));
+		const isAudio = (doc) => AUDIO_EXT.includes(extOfDoc(doc));
+		const isMedia = (doc) => isVideo(doc) || isAudio(doc);
+
+		/** 毫秒 → 1:03:20 / 12:05 */
+		function duration(ms) {
+			const total = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+			if (!total) return '';
+			const h2 = Math.floor(total / 3600);
+			const m = Math.floor((total % 3600) / 60);
+			const s = total % 60;
+			const pad = (n) => String(n).padStart(2, '0');
+			return h2 > 0 ? `${h2}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 		}
 
 		function iconPath(name) {
@@ -102,6 +199,7 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 			loading: true,
 			error: '',
 			notice: '',
+			noticeTone: 'info', // info | ok | bad
 			busy: '',
 			kbs: [],
 			kbId: '',
@@ -125,6 +223,10 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 			query: '',
 			search: { loading: false, hits: [], mode: 'keyword', ran: false, error: '' },
 			uploading: 0,
+			upload: null, // { name, percent, index, parts, cancel }
+			seek: null, // { docId, ms } 命中字幕时跳到那一刻
+			subtitleTarget: null, // 正在给哪个媒体挂字幕
+			subtitlePick: false, // 触发字幕文件选择框
 			previewMode: 'visual',
 			previewLoaded: false,
 			previewError: '',
@@ -165,13 +267,58 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 			return state;
 		}
 
+		// 这些状态都算「还在处理」，界面要轮询、状态点要转
+		const BUSY_STATUSES = ['pending', 'parsing', 'transcoding', 'transcribing'];
+		// 上一轮各文档的状态，用来判断「谁刚处理完」
+		let lastStatuses = new Map();
+		let noticeTimer = null;
+
+		/** 给用户看的提示：带语气（成功/失败/普通），8 秒后自动消失。 */
+		function notify(text, tone = 'info', { autoHide = true } = {}) {
+			if (noticeTimer) { clearTimeout(noticeTimer); noticeTimer = null; }
+			patch({ notice: text, noticeTone: tone, error: '' });
+			if (!autoHide) return;
+			noticeTimer = setTimeout(() => {
+				noticeTimer = null;
+				if (state.notice === text) patch({ notice: '', noticeTone: 'info' });
+			}, 8000);
+		}
+
+		/** 对比上一轮状态，找出「刚处理完」和「刚失败」的文档。 */
+		function collectTransitions(nodes) {
+			const done = [];
+			const failed = [];
+			const next = new Map();
+			for (const node of nodes) {
+				if (node.kind !== 'doc') continue;
+				next.set(node.id, node.status);
+				const before = lastStatuses.get(node.id);
+				if (!before || before === node.status) continue;
+				if (before && BUSY_STATUSES.includes(before) && node.status === 'ready') done.push(node);
+				if (before && BUSY_STATUSES.includes(before) && node.status === 'failed') failed.push(node);
+				if (before && before !== 'ready' && node.status === 'ready' && !BUSY_STATUSES.includes(before)) done.push(node);
+			}
+			lastStatuses = next;
+			return { done, failed };
+		}
+
+		/** 生成一句人话：一个文件说细节，多个文件只说数量。 */
+		function describeDone(list) {
+			const first = list[0];
+			const withSub = first?.hasSubtitle ? ' · 已生成字幕' : '';
+			const duration = first?.durationMs ? ` · ${Math.floor(first.durationMs / 60000)}:${String(Math.round((first.durationMs % 60000) / 1000)).padStart(2, '0')}` : '';
+			if (list.length === 1) return `处理完成：${first.name}${duration}${withSub}`;
+			const subbed = list.filter((node) => node.hasSubtitle).length;
+			return `处理完成：${list.length} 个文件${subbed ? `（其中 ${subbed} 个生成了字幕）` : ''}`;
+		}
+
 		let pollTimer = null;
 		let pollCount = 0;
 		function schedulePoll() {
 			if (pollTimer) return;
 			pollTimer = setTimeout(async () => {
 				pollTimer = null;
-				const pending = state.nodes.some((node) => node.kind === 'doc' && (node.status === 'pending' || node.status === 'parsing'));
+				const pending = state.nodes.some((node) => node.kind === 'doc' && BUSY_STATUSES.includes(node.status));
 				if (!pending) { pollCount = 0; return; }
 				if (pollCount > 40) {
 					pollCount = 0;
@@ -197,7 +344,16 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 					stats: data.stats, progress: data.progress || null, caps: data.capabilities, root: data.root, token: data.token || '',
 					expanded,
 				});
-				if (state.nodes.some((node) => node.status === 'pending' || node.status === 'parsing')) schedulePoll();
+				const moved = collectTransitions(data.nodes);
+				if (moved.done.length) notify(describeDone(moved.done), 'ok');
+				else if (moved.failed.length) {
+					const first = moved.failed[0];
+					const reason = moved.failed.length === 1
+						? `${first.name} 处理失败：${first.error || '原因未知'}`
+						: `${moved.failed.length} 个文件处理失败`;
+					notify(reason, 'bad', { autoHide: false });
+				}
+				if (state.nodes.some((node) => BUSY_STATUSES.includes(node.status))) schedulePoll();
 				return data;
 			} catch (error) {
 				patch({ loading: false, error: error.message || '加载失败' });
@@ -205,7 +361,8 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 			}
 		}
 
-		async function loadDoc(nodeId, { offset = 0 } = {}) {
+		async function loadDoc(nodeId, { offset = 0, seek = null } = {}) {
+			if (seek !== null && nodeId) patch({ seek: { docId: nodeId, ms: Number(seek) } });
 			if (!nodeId) return;
 			patch({ docLoading: true });
 			try {
@@ -259,6 +416,89 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 			}
 		}
 
+		// 超过这个大小就走分片上传（单请求容易超时，也看不到进度）
+		const CHUNK_THRESHOLD = 24 * 1024 * 1024;
+
+		/** 分片：XHR 才有上传进度（fetch 没有）。失败自动重试一次。 */
+		function putChunk(uploadId, index, blob, onProgress, control) {
+			return new Promise((resolve, reject) => {
+				const attempt = (left) => {
+					const xhr = new XMLHttpRequest();
+					xhr.open('POST', `${API}/upload/chunk?uploadId=${encodeURIComponent(uploadId)}&index=${index}`);
+					xhr.setRequestHeader('x-kb-client', '1');
+					xhr.setRequestHeader('content-type', 'application/octet-stream');
+					control.current = xhr;
+					xhr.upload.onprogress = (event) => {
+						if (event.lengthComputable) onProgress?.(event.loaded / event.total);
+					};
+					xhr.onload = () => {
+						if (xhr.status >= 200 && xhr.status < 300) {
+							resolve(true);
+							return;
+						}
+						let message = `分片 ${index} 失败（HTTP ${xhr.status}）`;
+						try {
+							const body = JSON.parse(xhr.responseText);
+							if (body?.error) message = body.error;
+						} catch { /* 保留默认文案 */ }
+						if (left > 0 && xhr.status !== 413 && xhr.status !== 400) {
+							attempt(left - 1);
+							return;
+						}
+						reject(new Error(message));
+					};
+					xhr.onerror = () => {
+						if (left > 0) attempt(left - 1);
+						else reject(new Error(`分片 ${index} 网络中断`));
+					};
+					xhr.onabort = () => reject(new Error('已取消'));
+					xhr.send(blob);
+				};
+				attempt(1);
+			});
+		}
+
+		async function uploadOneChunked(file, parentId, control) {
+			const session = await api('/upload/init', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					kbId: state.kbId,
+					parentId: parentId || null,
+					name: file.name,
+					size: file.size,
+				}),
+			});
+			const chunkSize = session.chunkSize || 8 * 1024 * 1024;
+			const done = new Set(session.received || []);
+			const parts = session.parts || Math.ceil(file.size / chunkSize);
+			for (let index = 0; index < parts; index += 1) {
+				if (control.cancelled) throw new Error('已取消');
+				if (!done.has(index)) {
+					const start = index * chunkSize;
+					const blob = file.slice(start, Math.min(file.size, start + chunkSize));
+					patch({
+						upload: {
+							name: file.name, index: index + 1, parts,
+							percent: Math.round((start / Math.max(1, file.size)) * 100),
+						},
+					});
+					// eslint-disable-next-line no-await-in-loop
+					await putChunk(session.uploadId, index, blob, (fraction) => {
+						const loaded = start + fraction * blob.size;
+						patch({ upload: { name: file.name, index: index + 1, parts, percent: Math.min(99, Math.round((loaded / Math.max(1, file.size)) * 100)) } });
+					}, control);
+				}
+				patch({ upload: { name: file.name, index: index + 1, parts, percent: Math.round(((index + 1) / parts) * 100) } });
+			}
+			const result = await api('/upload/complete', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ uploadId: session.uploadId }),
+			});
+			return result;
+		}
+
 		async function uploadFiles(fileList, parentId) {
 			const files = [...(fileList || [])].filter(Boolean);
 			if (!files.length) return;
@@ -266,24 +506,46 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 				patch({ notice: '先新建一个知识库' });
 				return;
 			}
-			patch({ uploading: state.uploading + files.length, notice: '' });
+			patch({ uploading: state.uploading + files.length, notice: '', noticeTone: 'info' });
 			const failed = [];
+			const skipped = [];
 			for (const file of files) {
+				const control = { cancelled: false, current: null };
+				patch({ upload: { name: file.name, percent: 0, index: 0, parts: 0, control } });
 				try {
-					// eslint-disable-next-line no-await-in-loop
-					await api(`/upload?kb=${encodeURIComponent(state.kbId)}${parentId ? `&parent=${encodeURIComponent(parentId)}` : ''}`, {
-						method: 'POST',
-						headers: { 'x-kb-filename': encodeURIComponent(file.name) },
-						body: file,
-					});
+					if (file.size > CHUNK_THRESHOLD) {
+						// eslint-disable-next-line no-await-in-loop
+						const result = await uploadOneChunked(file, parentId, control);
+						if (result?.duplicated) skipped.push(file.name);
+					} else {
+						// eslint-disable-next-line no-await-in-loop
+						await api(`/upload?kb=${encodeURIComponent(state.kbId)}${parentId ? `&parent=${encodeURIComponent(parentId)}` : ''}`, {
+							method: 'POST',
+							headers: { 'x-kb-filename': encodeURIComponent(file.name) },
+							body: file,
+						});
+					}
 				} catch (error) {
 					failed.push(`${file.name}：${error.message}`);
 				}
-				patch({ uploading: Math.max(0, state.uploading - 1) });
+				patch({ uploading: Math.max(0, state.uploading - 1), upload: null });
 			}
 			await loadState(state.kbId, true);
 			schedulePoll();
-			patch({ notice: failed.length ? `有 ${failed.length} 个文件没传上去：${failed.join('；')}` : `已导入 ${files.length} 个文件，正在后台解析` });
+			const notes = [];
+			if (failed.length) notes.push(`有 ${failed.length} 个文件没传上去：${failed.join('；')}`);
+			if (skipped.length) notes.push(`${skipped.join('、')} 库里已经有了，直接复用`);
+			if (!notes.length) notes.push(`已导入 ${files.length} 个文件，正在后台解析…`);
+			notify(notes.join('；'), failed.length ? 'bad' : 'info');
+		}
+
+		/** 取消当前大文件上传：中断请求 + 清服务端会话。 */
+		function cancelUpload() {
+			const current = state.upload;
+			if (!current?.control) return;
+			current.control.cancelled = true;
+			try { current.control.current?.abort(); } catch { /* ignore */ }
+			patch({ notice: '已取消上传' });
 		}
 
 		async function nodeAction(action, payload) {
@@ -421,6 +683,8 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 		function statusDot(node) {
 			if (node.kind !== 'doc') return null;
 			if (node.status === 'failed') return h('span', { className: 'dsh-kb-dot dsh-kb-dot--bad', title: node.error || '解析失败' });
+			if (node.status === 'transcoding') return h('span', { className: 'dsh-kb-dot dsh-kb-dot--busy', title: '转码中' });
+			if (node.status === 'transcribing') return h('span', { className: 'dsh-kb-dot dsh-kb-dot--busy', title: '转写中' });
 			if (node.status === 'pending' || node.status === 'parsing') return h('span', { className: 'dsh-kb-dot dsh-kb-dot--busy', title: '解析中' });
 			return null;
 		}
@@ -524,6 +788,7 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 						isFolder ? h(Icon, { name: 'chevron', size: 12 }) : null),
 					h('span', { className: 'dsh-kb-rowIcon' }, h(Icon, { name: isFolder ? (open ? 'folderOpen' : 'folder') : 'doc', size: 14 })),
 					h('span', { className: 'dsh-kb-rowName' }, node.name),
+					node.durationMs ? h('span', { className: 'dsh-kb-badge' }, duration(node.durationMs)) : null,
 					statusDot(node),
 					h('span', { className: 'dsh-kb-rowActions' },
 						h('button', {
@@ -541,7 +806,10 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 								const sideRect = rowElement?.closest?.('.dsh-kb-side')?.getBoundingClientRect?.();
 								const viewportWidth = typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 1280;
 								const viewportHeight = typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : 800;
-								const menuHeight = (isFolder ? 5 : 4) * 30 + 10;
+								const extraItems = isFolder ? 0 : (isMedia(node) ? (node.hasSubtitle ? 2 : 1) : 0);
+								const itemCount = (isFolder ? 5 : 3) + extraItems;
+								const sepCount = isFolder ? 2 : (isMedia(node) && node.hasSubtitle ? 3 : 2);
+								const menuHeight = itemCount * 30 + sepCount * 9 + 12;
 								let x = sideRect ? Math.round(sideRect.right + 6)
 									: rowRect ? Math.round(rowRect.right + 6) : 260;
 								if (x + MENU_WIDTH > viewportWidth - 8) x = Math.max(8, viewportWidth - MENU_WIDTH - 8);
@@ -744,6 +1012,14 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 			return `${API}/doc?id=${encodeURIComponent(doc.id)}&action=page&n=${page}&t=${encodeURIComponent(state.token)}`;
 		}
 
+		function mediaUrl(doc, action) {
+			return `${API}/doc?id=${encodeURIComponent(doc.id)}&action=${action}&t=${encodeURIComponent(state.token)}`;
+		}
+
+		function subtitleUrl(doc) {
+			return mediaUrl(doc, 'subtitle');
+		}
+
 		function thumbUrl(doc, page) {
 			return `${API}/doc?id=${encodeURIComponent(doc.id)}&action=thumb&n=${page}&t=${encodeURIComponent(state.token)}`;
 		}
@@ -854,7 +1130,13 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 					h('div', { className: 'dsh-kb-docMeta' },
 						h('span', null, bytes(doc.bytes)),
 						doc.ext ? h('span', null, `.${doc.ext}`) : null,
-						h('span', null, doc.status === 'ready' ? `已索引 · ${doc.chars} 字${doc.pageCount ? ` · ${doc.pageCount} 页` : ''}` : pending ? '解析中…' : failed ? '解析失败' : doc.status),
+						doc.durationMs ? h('span', null, duration(doc.durationMs)) : null,
+						doc.width && doc.height ? h('span', null, `${doc.width}×${doc.height}`) : null,
+						h('span', null, doc.status === 'ready'
+							? (isMedia(doc) ? `已索引 · ${doc.chars} 字` : `已索引 · ${doc.chars} 字${doc.pageCount ? ` · ${doc.pageCount} 页` : ''}`)
+							: doc.status === 'transcoding' ? '转码中…'
+								: doc.status === 'transcribing' ? '语音转写中…'
+								: pending ? '解析中…' : failed ? '解析失败' : doc.status),
 						doc.indexedAt ? h('span', null, when(doc.indexedAt)) : null)),
 				h('div', { className: 'dsh-kb-docActions' },
 					h('button', { type: 'button', className: 'dsh-kb-btn dsh-kb-btn--primary', onClick: () => onAsk(doc) },
@@ -911,7 +1193,9 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 					pending
 						? h('div', { className: 'dsh-kb-hint' }, '正在解析并建立索引，稍等一下…')
 						: null,
-					isImage(doc.ext)
+					isMedia(doc)
+						? h(MediaPlayer, { doc })
+						: isImage(doc.ext)
 						? h('img', {
 							className: 'dsh-kb-image',
 							alt: doc.name,
@@ -1057,6 +1341,11 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 					type: 'button',
 					className: 'dsh-kb-hit',
 					onClick: () => {
+						if (hit.startMs !== null && hit.startMs !== undefined) {
+							// 字幕命中：打开媒体并跳到那句话
+							loadDoc(hit.nodeId, { seek: Number(hit.startMs) });
+							return;
+						}
 						if (hit.ext === 'pdf' || isImage(hit.ext)) {
 							// PDF / 图片没有可定位的正文，只打开文件，别偷偷改偏移
 							loadDoc(hit.nodeId, { offset: 0 });
@@ -1066,7 +1355,14 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 						loadDoc(hit.nodeId, { offset: Math.max(0, Number(hit.charStart) - 200) });
 					},
 				},
-				h('div', { className: 'dsh-kb-hitName' }, hit.name, hit.heading ? h('span', { className: 'dsh-kb-hitHead' }, ` · ${hit.heading}`) : null),
+				h('div', { className: 'dsh-kb-hitName' },
+					hit.startMs !== null && hit.startMs !== undefined
+						? h('span', { className: 'dsh-kb-hitTime' }, duration(hit.startMs))
+						: null,
+					hit.name,
+					hit.heading && (hit.startMs === null || hit.startMs === undefined)
+						? h('span', { className: 'dsh-kb-hitHead' }, ` · ${hit.heading}`)
+						: null),
 				h('div', { className: 'dsh-kb-hitSnippet' }, hit.snippet))));
 		}
 
@@ -1132,6 +1428,74 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 			return h('div', { className: 'dsh-kb-sheet' }, sheetNodes(data, tab, setTab));
 		}
 
+		/** 视频 / 音频播放器：<video> 或 <audio>，封面走 /doc?action=poster。 */
+		function MediaPlayer({ doc, big }) {
+			const current = useStore();
+			const video = isVideo(doc);
+			const poster = doc.hasPoster ? mediaUrl(doc, 'poster') : undefined;
+			const mediaRef = React.useRef(null);
+			// 命中字幕时跳到那一句
+			React.useEffect(() => {
+				const seek = current.seek;
+				const element = mediaRef.current;
+				if (!seek || !element || seek.docId !== doc.id) return;
+				const apply = () => {
+					element.currentTime = Math.max(0, Number(seek.ms) || 0) / 1000;
+					element.play?.().catch?.(() => {});
+					patch({ seek: null });
+				};
+				if (element.readyState >= 1) apply();
+				else element.addEventListener('loadedmetadata', apply, { once: true });
+				return () => element.removeEventListener('loadedmetadata', apply);
+			}, [current.seek, doc.id]);
+			if (video) {
+				return h('div', { className: cx('dsh-kb-media', big && 'dsh-kb-media--big') },
+					h('video', {
+						ref: mediaRef,
+						className: 'dsh-kb-video',
+						controls: true,
+						playsInline: true,
+						preload: 'metadata',
+						poster,
+						src: mediaUrl(doc, 'play'),
+					},
+					doc.hasSubtitle
+						? h('track', {
+							key: 'sub',
+							kind: 'subtitles',
+							label: '中文',
+							default: true,
+							srcLang: 'zh',
+							src: subtitleUrl(doc),
+						})
+						: null),
+					doc.status === 'transcoding'
+						? h('div', { className: 'dsh-kb-mediaNote' }, '正在转码成浏览器能播的格式，稍等…')
+						: null);
+			}
+			return h('div', { className: cx('dsh-kb-media', 'dsh-kb-media--audio', big && 'dsh-kb-media--big') },
+				poster
+					? h('img', { className: 'dsh-kb-audioCover', src: poster, alt: doc.name })
+					: h('div', { className: 'dsh-kb-audioCover dsh-kb-audioCover--empty' }, h(Icon, { name: 'doc', size: 34 })),
+				h('div', { className: 'dsh-kb-audioMeta' },
+					h('div', { className: 'dsh-kb-audioTitle' }, doc.name),
+					h('div', { className: 'dsh-kb-audioSub' },
+						[doc.mediaKind === 'audio' ? '音频' : '', duration(doc.durationMs)].filter(Boolean).join(' · '))),
+				h('audio', {
+					ref: mediaRef,
+					className: 'dsh-kb-audio',
+					controls: true,
+					preload: 'metadata',
+					src: mediaUrl(doc, 'play'),
+				},
+				doc.hasSubtitle
+					? h('track', { key: 'sub', kind: 'subtitles', label: '中文', default: true, srcLang: 'zh', src: subtitleUrl(doc) })
+					: null),
+				doc.status === 'transcoding'
+					? h('div', { className: 'dsh-kb-mediaNote' }, '正在转码，稍等…')
+					: null);
+		}
+
 		function BigView({ doc }) {
 			const current = useStore();
 			const office = OFFICE_EXT.includes(doc.ext);
@@ -1183,7 +1547,9 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 					h('span', { className: 'dsh-kb-viewerGrow' }),
 ),
 				h('div', { className: 'dsh-kb-bigBody' },
-					isImage(doc.ext)
+					isVideo(doc)
+						? h(MediaPlayer, { doc, big: true })
+						: isImage(doc.ext)
 						? h('img', { className: 'dsh-kb-bigImg', src: rawUrl(doc), alt: doc.name })
 						: doc.ext === 'pdf'
 							? h('iframe', { className: 'dsh-kb-bigFrame', title: doc.name, src: `${rawUrl(doc)}${PDF_FRAGMENT}` })
@@ -1856,6 +2222,13 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 			const current = useStore();
 			const [dragging, setDragging] = React.useState(false);
 			const fileInput = React.useRef(null);
+		// 字幕选择框（「导入字幕…」用）
+		const subtitleInput = React.useRef(null);
+		React.useEffect(() => {
+			if (!state.subtitlePick) return;
+			patch({ subtitlePick: false });
+			subtitleInput.current?.click();
+		}, [state.subtitlePick]);
 			const tree = React.useMemo(() => buildTree(current.nodes), [current.nodes]);
 
 			React.useEffect(() => {
@@ -1994,19 +2367,70 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 							patch({ importTarget: null });
 						},
 					}),
+					h('input', {
+						ref: subtitleInput, type: 'file', accept: '.srt,.vtt,text/vtt,application/x-subrip',
+						style: { display: 'none' },
+						onChange: async (event) => {
+							const file = event.target.files?.[0];
+							const target = state.subtitleTarget;
+							event.target.value = '';
+							if (!file || !target) return;
+							patch({ notice: `正在导入字幕 ${file.name}…` });
+							try {
+								const response = await fetch(`${API}/doc?id=${encodeURIComponent(target)}&action=attach`, {
+									method: 'POST',
+									headers: { 'x-kb-client': '1', 'x-kb-filename': encodeURIComponent(file.name) },
+									body: file,
+								});
+								const body = await response.json().catch(() => null);
+								if (!response.ok || body?.ok === false) throw new Error(body?.error || `HTTP ${response.status}`);
+								await loadState(state.kbId, true);
+								if (state.selectedId === target) await loadDoc(target, { quiet: true });
+								patch({ notice: `字幕已导入：${body.cues} 条（搜索命中可跳到对应时间）` });
+							} catch (error) {
+								patch({ notice: `字幕导入失败：${error.message}` });
+							} finally {
+								patch({ subtitleTarget: null });
+							}
+						},
+					}),
 					h('button', {
 						type: 'button', className: cx('dsh-kb-iconBtn', current.showSettings && 'dsh-kb-iconBtn--on'),
 						title: '知识库设置',
 						'aria-pressed': Boolean(current.showSettings),
 						onClick: () => patch({ showSettings: !state.showSettings }),
 					}, h(Icon, { name: 'settings', size: 15 })))),
+				// 大文件分片上传：显示进度 + 取消
+				current.upload
+					? h('div', { className: 'dsh-kb-upload', role: 'status' },
+						h('span', { className: 'dsh-kb-uploadName' },
+							current.upload.parts
+								? `上传 ${current.upload.name} · ${current.upload.index}/${current.upload.parts}`
+								: `上传 ${current.upload.name}`),
+						h('span', { className: 'dsh-kb-uploadBar' },
+							h('span', { className: 'dsh-kb-uploadFill', style: { width: `${Math.max(2, current.upload.percent || 0)}%` } })),
+						h('span', { className: 'dsh-kb-uploadPct' }, `${current.upload.percent || 0}%`),
+						h('button', {
+							type: 'button', className: 'dsh-kb-btn dsh-kb-btn--danger',
+							onClick: () => cancelUpload(),
+						}, '取消'))
+					: null,
 
-			// 提示条
-			current.notice || current.error
-				? h('div', { className: cx('dsh-kb-banner', current.error ? 'dsh-kb-banner--bad' : 'dsh-kb-banner--info') },
-					h('span', null, current.error || current.notice),
-					h('button', { type: 'button', className: 'dsh-kb-bannerClose', onClick: () => patch({ notice: '', error: '' }) },
-						h(Icon, { name: 'close', size: 12 })))
+			// 提示条：成功绿、失败红、普通中性；成功与普通提示会自动消失
+			(current.notice || current.error)
+				? (() => {
+					const tone = current.error ? 'bad' : (current.noticeTone || 'info');
+					const text = current.error || current.notice;
+					return h('div', { className: cx('dsh-kb-banner', `dsh-kb-banner--${tone === 'ok' ? 'ok' : tone === 'bad' ? 'bad' : 'info'}`), role: 'status' },
+						h('span', { className: 'dsh-kb-bannerText' },
+							tone === 'ok' ? '✓ ' : tone === 'bad' ? '✗ ' : '',
+							text),
+						h('button', {
+							type: 'button', className: 'dsh-kb-bannerClose',
+							title: '关闭',
+							onClick: () => patch({ notice: '', error: '', noticeTone: 'info' }),
+						}, h(Icon, { name: 'close', size: 12 })));
+				})()
 				: null,
 
 			// 主体
@@ -2061,24 +2485,46 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 						onClick();
 					},
 				}, label);
+				// 分组线：把「新建/上传」和「改名/移动」和「删除」分开，减少误点
+				const sep = (key) => h('div', { key: `sep-${key}`, className: 'dsh-kb-menuSep', role: 'separator' });
 				return h(React.Fragment, null,
 					h('div', { className: 'dsh-kb-menuBackdrop', onClick: close }),
 					h('div', {
 						className: 'dsh-kb-menu', role: 'menu',
 						style: { left: `${current.menu.x}px`, top: `${current.menu.y}px` },
 					},
+					// 第一组：仅在文件夹上出现（新建 / 上传）
 					isFolder
-						? item('新建子文件夹', () => askText('新文件夹的名字', '新文件夹', (name) => nodeAction('create', {
-							kbId: node.kbId, parentId: node.id, kind: 'folder', name,
-						})))
+						? h(React.Fragment, { key: 'group-add' },
+							item('新建子文件夹', () => askText('新文件夹的名字', '新文件夹', (name) => nodeAction('create', {
+								kbId: node.kbId, parentId: node.id, kind: 'folder', name,
+							}))),
+							item('上传到这里', () => {
+								patch({ importTarget: node.id });
+								fileInput.current?.click();
+							}),
+							sep('add'))
 						: null,
-					// 文件夹传到自己这儿；文件传到它所在的文件夹 —— 任何一行都能上传
-					item(isFolder ? '上传文件到这里' : '上传文件到所在文件夹', () => {
-						patch({ importTarget: isFolder ? node.id : (node.parentId || null) });
-						fileInput.current?.click();
-					}),
+					// 媒体专属：导入 / 移除字幕
+					isMedia(node)
+						? item('导入字幕…', () => {
+							patch({ subtitleTarget: node.id, subtitlePick: true });
+						})
+						: null,
+					isMedia(node) && node.hasSubtitle
+						? item('移除字幕', () => {
+							if (!window.confirm(`移除「${node.name}」的字幕？检索里的时间轴条目也会一起删掉。`)) return;
+							api(`/doc?id=${encodeURIComponent(node.id)}&action=detachsub`, { method: 'POST' })
+								.then(() => loadState(state.kbId, true))
+								.then(() => patch({ notice: '已移除字幕' }))
+								.catch((error) => patch({ notice: `移除失败：${error.message}` }));
+						})
+						: null,
+					// 第二组：改与挪
 					item('重命名', () => askText('重命名', node.name, (name) => nodeAction('rename', { id: node.id, name }))),
 					item('移动到…', () => askMove(node)),
+					sep('edit'),
+					// 第三组：删除（红色，单独一条）
 					item('删除', () => askConfirm(
 						`删除「${node.name}」？${isFolder ? '里面的内容也会一起删除。' : '原文件也会被删掉。'}`,
 						() => nodeAction('delete', { id: node.id }),
@@ -2102,7 +2548,19 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 			const [visionProbe, setVisionProbe] = React.useState(null);
 			const [visionNotice, setVisionNotice] = React.useState('');
 			const [visionPresets, setVisionPresets] = React.useState([]);
+			// 语音转写（ASR）那一块
+			const [asrForm, setAsrForm] = React.useState(null);
+			const [asrSaving, setAsrSaving] = React.useState(false);
+			const [asrProbing, setAsrProbing] = React.useState(false);
+			const [asrProbe, setAsrProbe] = React.useState(null);
+			const [asrNotice, setAsrNotice] = React.useState('');
 			const [rebuilding, setRebuilding] = React.useState(false);
+			// 设置页左栏导航 + 「连接」共享配置
+			const [connForm, setConnForm] = React.useState(null);
+			const [connSaving, setConnSaving] = React.useState(false);
+			const [connProbing, setConnProbing] = React.useState(false);
+			const [connProbe, setConnProbe] = React.useState(null);
+			const [connNotice, setConnNotice] = React.useState('');
 			const watchRef = React.useRef(null);
 
 			const stopWatch = () => {
@@ -2144,14 +2602,38 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 				api('/settings')
 					.then((data) => {
 						if (cancelled) return;
-						setForm({ ...data.embedding, apiKey: '' });
-						setVisionForm({ ...(data.vision || { enabled: false, baseUrl: '', model: '' }), apiKey: '' });
+						setForm({ ...data.embedding, apiKey: '', useShared: true });
+						setVisionForm({
+							...(data.vision || { enabled: false, baseUrl: '', model: '' }),
+							apiKey: '',
+							useShared: !data.vision?.baseUrl || data.vision.baseUrl === data.embedding?.baseUrl,
+						});
 						setVisionPresets(Array.isArray(data.visionPresets) ? data.visionPresets : []);
+						const asrData = data.asr || { enabled: false, baseUrl: '', model: '' };
+						const asrPresetId = asrPresetOf({ provider: asrData.provider || 'qwen', baseUrl: asrData.baseUrl });
+						const asrPreset = ASR_PRESETS.find((item) => item.id === asrPresetId) || ASR_PRESETS[0];
+						setAsrForm({
+							...asrData,
+							apiKey: '',
+							provider: asrData.provider || asrPreset.provider,
+							useShared: Boolean(asrData.useShared),
+							preset: asrPresetId,
+							// 没保存过值就用预设值填上，避免输入框空着显示别的服务商占位符
+							baseUrl: asrData.baseUrl || asrPreset.baseUrl,
+							model: asrData.model || asrPreset.model,
+						});
+						setConnForm({
+							baseUrl: data.embedding?.baseUrl || '',
+							apiKey: '',
+							hasKey: Boolean(data.embedding?.hasKey || data.vision?.hasKey),
+							keyTail: data.embedding?.keyTail || data.vision?.keyTail || '',
+						});
 					})
 					.catch(() => {
 						if (cancelled) return;
 						setForm({ enabled: false, baseUrl: '', model: '', apiKey: '', hasKey: false, keyTail: '' });
 						setVisionForm({ enabled: false, baseUrl: '', model: '', apiKey: '', hasKey: false, keyTail: '' });
+						setAsrForm({ enabled: false, baseUrl: '', model: '', apiKey: '', hasKey: false, keyTail: '' });
 					});
 				return () => { cancelled = true; };
 			}, []);
@@ -2167,9 +2649,8 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 						body: JSON.stringify({
 							vision: {
 								enabled: Boolean(visionForm.enabled),
-								baseUrl: visionForm.baseUrl,
 								model: visionForm.model,
-								apiKey: visionForm.apiKey,
+								...(visionForm.useShared === false ? { baseUrl: visionForm.baseUrl, apiKey: visionForm.apiKey } : {}),
 							},
 						}),
 					});
@@ -2191,13 +2672,109 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 					const data = await api('/vision-test', {
 						method: 'POST',
 						headers: { 'content-type': 'application/json' },
-						body: JSON.stringify({ baseUrl: visionForm.baseUrl, model: visionForm.model, apiKey: visionForm.apiKey }),
+						body: JSON.stringify(visionForm.useShared === false
+						? { baseUrl: visionForm.baseUrl, model: visionForm.model, apiKey: visionForm.apiKey }
+						: { baseUrl: '', model: visionForm.model, apiKey: '' }),
 					});
 					setVisionProbe(data.probe || { ok: false, error: '没有返回结果' });
 				} catch (error) {
 					setVisionProbe({ ok: false, error: error.message || String(error) });
 				} finally {
 					setVisionProbing(false);
+				}
+			};
+
+			const saveConnection = async () => {
+				if (!connForm || connSaving) return;
+				setConnSaving(true);
+				setConnNotice('');
+				try {
+					// 连接保存：同时写进 embedding 和 vision，这样两边的「沿用」才有值
+					const shared = { baseUrl: connForm.baseUrl, apiKey: connForm.apiKey };
+					const data = await api('/settings', {
+						method: 'POST',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({ embedding: shared, vision: shared }),
+					});
+					setConnForm({
+						...connForm,
+						baseUrl: data.embedding?.baseUrl || connForm.baseUrl,
+						apiKey: '',
+						hasKey: Boolean(data.embedding?.hasKey || data.vision?.hasKey),
+						keyTail: data.embedding?.keyTail || data.vision?.keyTail || '',
+					});
+					setConnNotice('已保存：向量检索和图片理解都会用这个连接');
+					await loadState(state.kbId, true);
+				} catch (error) {
+					setConnNotice(`保存失败：${error.message || error}`);
+				} finally {
+					setConnSaving(false);
+				}
+			};
+
+			const testConnection = async () => {
+				if (!connForm || connProbing) return;
+				setConnProbing(true);
+				setConnProbe(null);
+				try {
+					const data = await api('/embedding-test', {
+						method: 'POST',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({ baseUrl: connForm.baseUrl, model: 'text-embedding-v4', apiKey: connForm.apiKey }),
+					});
+					setConnProbe(data.probe || { ok: false, error: '没有返回结果' });
+				} catch (error) {
+					setConnProbe({ ok: false, error: error.message || String(error) });
+				} finally {
+					setConnProbing(false);
+				}
+			};
+
+			const saveAsr = async () => {
+				if (!asrForm || asrSaving) return;
+				setAsrSaving(true);
+				setAsrNotice('');
+				try {
+					const data = await api('/settings', {
+						method: 'POST',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({
+							asr: {
+								provider: asrForm.provider || 'openai',
+								useShared: Boolean(asrForm.useShared),
+								enabled: Boolean(asrForm.enabled),
+								model: asrForm.model,
+								...(asrForm.useShared ? {} : { baseUrl: asrForm.baseUrl, apiKey: asrForm.apiKey }),
+							},
+						}),
+					});
+					setAsrForm({ ...(data.asr || {}), apiKey: '' });
+					setAsrNotice('已保存，立即生效');
+					await loadState(state.kbId, true);
+				} catch (error) {
+					setAsrNotice(`保存失败：${error.message || error}`);
+				} finally {
+					setAsrSaving(false);
+				}
+			};
+
+			const testAsr = async () => {
+				if (!asrForm || asrProbing) return;
+				setAsrProbing(true);
+				setAsrProbe(null);
+				try {
+					const data = await api('/asr-test', {
+						method: 'POST',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify(asrForm.useShared
+						? { provider: asrForm.provider || 'openai', baseUrl: '', model: asrForm.model, apiKey: '' }
+						: { provider: asrForm.provider || 'openai', baseUrl: asrForm.baseUrl, model: asrForm.model, apiKey: asrForm.apiKey }),
+					});
+					setAsrProbe(data.probe || { ok: false, error: '没有返回结果' });
+				} catch (error) {
+					setAsrProbe({ ok: false, error: error.message || String(error) });
+				} finally {
+					setAsrProbing(false);
 				}
 			};
 
@@ -2212,9 +2789,8 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 						body: JSON.stringify({
 							embedding: {
 								enabled: Boolean(form.enabled),
-								baseUrl: form.baseUrl,
 								model: form.model,
-								apiKey: form.apiKey,
+								...(form.useShared === false ? { baseUrl: form.baseUrl, apiKey: form.apiKey } : {}),
 							},
 						}),
 					});
@@ -2236,7 +2812,9 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 					const data = await api('/embedding-test', {
 						method: 'POST',
 						headers: { 'content-type': 'application/json' },
-						body: JSON.stringify({ baseUrl: form.baseUrl, model: form.model, apiKey: form.apiKey }),
+						body: JSON.stringify(form.useShared === false
+						? { baseUrl: form.baseUrl, model: form.model, apiKey: form.apiKey }
+						: { baseUrl: '', model: form.model, apiKey: '' }),
 					});
 					setProbe(data.probe || { ok: false, error: '没有返回结果' });
 				} catch (error) {
@@ -2247,220 +2825,367 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 			};
 
 			const stats = current.stats;
-			const embedding = current.caps?.embedding;
-			return h('div', { className: 'dsh-kb-settings' },
-				h('p', { className: 'dsh-kb-settingsIntro' },
-					'知识库存放在本机：文件是真实文件，索引是本地 SQLite 全文索引。插件不会把内容上传到任何服务（除非你自己打开了向量检索）。'),
-				h('section', { className: 'dsh-kb-card' },
-					h('h4', null, '存放目录'),
-					h('code', { className: 'dsh-kb-code' }, current.root || '（未初始化）'),
-					h('p', { className: 'dsh-kb-hint' },
-						'想换位置：在插件配置里设置 ',
-						h('code', null, 'root'),
-						'（插件页 → 知识库 → 配置），重启后生效。已有文件不会自动搬迁。')),
-				h('section', { className: 'dsh-kb-card' },
-					h('h4', null, '索引状态'),
-					stats
-						? h('div', { className: 'dsh-kb-kv' },
-							h('span', null, '知识库'), h('strong', null, stats.kbs),
-							h('span', null, '文档'), h('strong', null, stats.docs),
-							h('span', null, '检索片段'), h('strong', null, stats.chunks),
-							h('span', null, '总大小'), h('strong', null, bytes(stats.bytes)),
-							h('span', null, '向量'), h('strong', null, stats.vectors))
-						: h('p', { className: 'dsh-kb-hint' }, '读取中…'),
-					(() => {
-						const progress = current.progress;
-						if (!progress) return null;
-						const working = progress.pending + progress.parsing;
-						if (!rebuilding && working === 0) return null;
-						const pct = progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
-						return h('div', { className: 'dsh-kb-progress', role: 'status' },
-							h('div', { className: 'dsh-kb-progressTrack' },
-								h('div', { className: 'dsh-kb-progressFill', style: { width: `${pct}%` } })),
-							h('div', { className: 'dsh-kb-progressText' },
-								working > 0
-									? `重建中：已完成 ${progress.done} / ${progress.total} 篇`
-										+ `${progress.parsing ? ` · 解析中 ${progress.parsing}` : ''}`
-										+ `${progress.queued ? ` · 排队 ${progress.queued}` : ''}`
-									: `重建完成：${progress.done} / ${progress.total} 篇`));
-					})(),
-					h('div', { className: 'dsh-kb-row2' },
-						h('button', {
-							type: 'button', className: 'dsh-kb-btn',
-							onClick: rebuildAll, disabled: rebuilding,
-						}, h(Icon, { name: 'refresh', size: 14 }), rebuilding ? '重建中…' : '重建全部索引'),
-						h('button', {
-							type: 'button', className: 'dsh-kb-btn',
-							onClick: () => loadState(current.kbId, true),
-						}, '刷新'),
-						h('button', {
-							type: 'button', className: 'dsh-kb-btn',
-							title: '删掉转换出来的 PDF 和逐页图片（下次打开会重新生成）',
-							onClick: async () => {
-								try {
-									const data = await api('/purge-previews', { method: 'POST' });
-									patch({ notice: `已清理 ${data.cleared} 篇文档的预览缓存`, previewInfo: null });
-								} catch (error) {
-									patch({ error: error.message || '清理失败' });
-								}
-							},
-						}, '清理预览缓存'))),
-				h('section', { className: 'dsh-kb-card' },
-					h('h4', null, '向量检索（可选）'),
-					h('p', { className: 'dsh-kb-hint' },
-						'关键词检索已经可用。想让「意思相近但用词不同」也能命中，接一个 OpenAI 兼容的 embeddings 接口 —— DeepSeek 官方没有这个接口，可以接百炼 / 硅基流动 / Ollama。'),
-					form
-						? h('div', { className: 'dsh-kb-form' },
-							h('label', { className: 'dsh-kb-check' },
-								h('input', {
-									type: 'checkbox',
-									checked: Boolean(form.enabled),
-									onChange: (event) => setForm({ ...form, enabled: event.target.checked }),
-								}),
-								'启用向量检索'),
-							h('label', { className: 'dsh-kb-field' },
-								h('span', { className: 'dsh-kb-label' }, '接口地址'),
-								h('input', {
-									type: 'text',
-									value: form.baseUrl || '',
-									placeholder: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-									onChange: (event) => setForm({ ...form, baseUrl: event.target.value }),
-								}),
-								h('span', { className: 'dsh-kb-hint' }, '填到 /v1 为止，不要带 /embeddings')),
-							h('label', { className: 'dsh-kb-field' },
-								h('span', { className: 'dsh-kb-label' }, '模型'),
-								h('input', {
-									type: 'text',
-									value: form.model || '',
-									placeholder: 'text-embedding-v3',
-									onChange: (event) => setForm({ ...form, model: event.target.value }),
-								})),
-							h('label', { className: 'dsh-kb-field' },
-								h('span', { className: 'dsh-kb-label' }, 'API Key'),
-								h('input', {
-									type: 'password',
-									value: form.apiKey || '',
-									placeholder: form.hasKey ? `已保存（尾号 ${form.keyTail}），留空表示不改` : '接口不需要鉴权就留空',
-									onChange: (event) => setForm({ ...form, apiKey: event.target.value }),
-								}),
-								h('span', { className: 'dsh-kb-hint' }, '只存在本机 ~/.dsh/kb/settings.json，不会写进插件配置')),
-							h('div', { className: 'dsh-kb-row2' },
-								h('button', {
-									type: 'button', className: 'dsh-kb-btn dsh-kb-btn--primary',
-									onClick: saveEmbedding, disabled: saving,
-								}, saving ? '保存中…' : '保存'),
-								h('button', {
-									type: 'button', className: 'dsh-kb-btn',
-									onClick: testEmbedding, disabled: probing,
-								}, probing ? '测试中…' : '测试连接')),
-							probe
-								? h('div', { className: cx('dsh-kb-banner', probe.ok ? 'dsh-kb-banner--ok' : 'dsh-kb-banner--bad'), role: 'status' },
-									probe.ok ? `连接成功：返回 ${probe.dim} 维向量（${probe.model}）` : `连接失败：${probe.error}`)
-								: null,
-							formNotice ? h('p', { className: 'dsh-kb-hint' }, formNotice) : null,
-							form.enabled && (stats?.vectors || 0) === 0 && embedding?.enabled
-								? h('p', { className: 'dsh-kb-hint' }, '已启用，但现有文档还没有向量 —— 点上面「重建全部索引」补上（只补新增文档不算）。')
-								: null)
-						: h('p', { className: 'dsh-kb-hint' }, '读取配置中…'),
-					embedding?.enabled
-						? h('p', { className: 'dsh-kb-hint' }, `当前状态：已启用 · 模型 ${embedding.model} · 检索时与关键词结果融合（RRF）`)
-						: null),
-				// ── 图片理解（视觉模型）──────────────────────────────────────
-				h('section', { className: 'dsh-kb-card' },
-					h('h4', null, '图片理解（可选）'),
-					h('p', { className: 'dsh-kb-hint' },
-						'图片本身没有文字，所以默认搜不到。打开这里，上传或重建时会用视觉模型把图「描述成文字」，再走同一套关键词 + 向量检索 —— 命中后 AI 也能读出图里写了什么。'),
-					visionForm
-						? h('div', { className: 'dsh-kb-form' },
-							h('label', { className: 'dsh-kb-check' },
-								h('input', {
-									type: 'checkbox',
-									checked: Boolean(visionForm.enabled),
-									onChange: (event) => setVisionForm({ ...visionForm, enabled: event.target.checked }),
-								}),
-								'启用图片理解'),
-							h('label', { className: 'dsh-kb-field' },
-								h('span', { className: 'dsh-kb-label' }, '服务商'),
-								h('select', {
-									className: 'dsh-kb-select',
-									value: visionForm.preset || 'dashscope',
-									onChange: (event) => {
-										const id = event.target.value;
-										const preset = visionPresets.find((item) => item.id === id);
-										if (!preset) return;
-										setVisionForm({
-											...visionForm,
-											preset: id,
-											baseUrl: preset.baseUrl || visionForm.baseUrl,
-											model: preset.model || visionForm.model,
-										});
-									},
-								}, (visionPresets.length ? visionPresets : [{ id: 'dashscope', label: '阿里云百炼' }, { id: 'custom', label: '自定义' }])
-									.map((preset) => h('option', { key: preset.id, value: preset.id }, preset.label))),
-								h('span', { className: 'dsh-kb-hint' },
-									(visionPresets.find((item) => item.id === visionForm.preset) || {}).hint
-									|| '选一个服务商，接口地址和模型会自动填好；也可以选「自定义」手填')),
-							h('label', { className: 'dsh-kb-field' },
-								h('span', { className: 'dsh-kb-label' }, '接口地址'),
-								h('input', {
-									type: 'text',
-									value: visionForm.baseUrl || '',
-									placeholder: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-									onChange: (event) => {
-										const value = event.target.value;
-										const normalized = value.trim().replace(/\/+$/, '');
-										const matched = visionPresets.find((item) => item.baseUrl && item.baseUrl === normalized);
-										setVisionForm({ ...visionForm, baseUrl: value, preset: matched ? matched.id : 'custom' });
-									},
-								}),
-								h('span', { className: 'dsh-kb-hint' }, '和向量检索一样填到 /v1 为止（自定义端点也行，只要兼容 /chat/completions）')),
-							h('label', { className: 'dsh-kb-field' },
-								h('span', { className: 'dsh-kb-label' }, '视觉模型'),
-								h('input', {
-									type: 'text',
-									value: visionForm.model || '',
-									placeholder: 'qwen3-vl-plus',
-									onChange: (event) => setVisionForm({ ...visionForm, model: event.target.value }),
-								}),
-								h('span', { className: 'dsh-kb-hint' }, '百炼用 qwen3-vl-plus；OpenAI 用 gpt-4o-mini 也行')),
-							h('label', { className: 'dsh-kb-field' },
-								h('span', { className: 'dsh-kb-label' }, 'API Key'),
-								h('input', {
-									type: 'password',
-									value: visionForm.apiKey || '',
-									placeholder: visionForm.hasKey
-										? `已保存（尾号 ${visionForm.keyTail}），留空表示不改`
-										: '留空则复用向量检索那把 Key',
-									onChange: (event) => setVisionForm({ ...visionForm, apiKey: event.target.value }),
-								})),
-							h('div', { className: 'dsh-kb-row2' },
-								h('button', {
-									type: 'button', className: 'dsh-kb-btn dsh-kb-btn--primary',
-									onClick: saveVision, disabled: visionSaving,
-								}, visionSaving ? '保存中…' : '保存'),
-								h('button', {
-									type: 'button', className: 'dsh-kb-btn',
-									onClick: testVision, disabled: visionProbing,
-								}, visionProbing ? '测试中…' : '测试连接')),
-							visionProbe
-								? h('div', { className: cx('dsh-kb-banner', visionProbe.ok ? 'dsh-kb-banner--ok' : 'dsh-kb-banner--bad'), role: 'status' },
-									visionProbe.ok
-										? `连接成功：${visionProbe.model} · ${visionProbe.ms} ms · 返回「${visionProbe.sample || ''}…」`
-										: `连接失败：${visionProbe.error}`)
-								: null,
-							visionNotice ? h('p', { className: 'dsh-kb-hint' }, visionNotice) : null,
-							visionForm.enabled && !current.caps?.vision?.enabled
-								? h('p', { className: 'dsh-kb-hint' }, '已勾选但还没生效：检查接口地址和模型，保存后这里会显示「已启用」。')
-								: null)
-						: h('p', { className: 'dsh-kb-hint' }, '读取配置中…'),
-					current.caps?.vision?.enabled
-						? h('p', { className: 'dsh-kb-hint' },
-							`当前状态：已启用 · 模型 ${current.caps.vision.model} · 新建或重建索引时会把图片描述成文字`)
-						: h('p', { className: 'dsh-kb-hint' }, '当前状态：未启用（图片只能看，搜不到）')),
-				current.error
-					? h('p', { className: 'dsh-kb-banner dsh-kb-banner--bad', role: 'alert' }, current.error)
+			const embeddingCaps = current.caps?.embedding;
+			const asrCaps = current.caps?.asr;
+			const visionCaps = current.caps?.vision;
+			const tab = state.settingsTab || 'path';
+			const setTab = (next) => patch({ settingsTab: next });
+
+			// 左栏导航：状态点根据「启用 / 填了没开 / 没配」实时算
+			const dotOf = (enabled, hasKey) => (enabled ? 'ok' : hasKey ? 'warn' : 'idle');
+			const navItems = [
+				{ group: '基础' },
+				{ id: 'path', label: '存放目录' },
+				{ id: 'index', label: '索引状态' },
+				{ group: '模型' },
+				{ id: 'connection', label: '连接', dot: dotOf(Boolean(connForm?.hasKey || connForm?.apiKey), Boolean(connForm?.hasKey || connForm?.apiKey)) },
+				{ id: 'embedding', label: '向量检索', dot: dotOf(Boolean(form?.enabled && embeddingCaps?.enabled), Boolean(form?.hasKey || form?.apiKey)) },
+				{ id: 'vision', label: '图片理解', dot: dotOf(Boolean(visionForm?.enabled && visionCaps?.enabled), Boolean(visionForm?.hasKey || visionForm?.apiKey)) },
+				{ id: 'asr', label: '语音转写', dot: dotOf(Boolean(asrForm?.enabled && asrCaps?.usable), Boolean(asrForm?.hasKey || asrForm?.apiKey)) },
+			];
+
+			const presetFor = (baseUrl) => {
+				const hit = MODEL_PRESETS.find((item) => item.baseUrl && item.baseUrl === String(baseUrl || '').replace(/\/+$/, ''));
+				return hit ? hit.id : 'custom';
+			};
+			const applyPreset = (setter, formValue, presetId, capability) => {
+				const preset = MODEL_PRESETS.find((item) => item.id === presetId);
+				if (!preset) return;
+				setter({
+					...formValue,
+					preset: presetId,
+					baseUrl: preset.baseUrl || formValue.baseUrl,
+					model: (preset.models && preset.models[capability]) || formValue.model,
+					useShared: presetId === 'custom' ? formValue.useShared : false,
+				});
+			};
+			const capabilityWarning = (presetId, capability) => {
+				const preset = MODEL_PRESETS.find((item) => item.id === presetId);
+				if (!preset) return '';
+				const support = preset.caps?.[capability];
+				if (support === false) return preset.unsupportedHint || '这个服务不支持该能力，换个类型或手填';
+				return preset.hint || '';
+			};
+			const field = (labelText, control, hint) => h('label', { className: 'dsh-kb-field' },
+				h('span', { className: 'dsh-kb-label' }, labelText),
+				control,
+				hint ? h('span', { className: 'dsh-kb-hint' }, hint) : null);
+			const presetSelect = (formValue, setter, capability) => h('select', {
+				className: 'dsh-kb-select',
+				value: formValue.preset || presetFor(formValue.baseUrl),
+				onChange: (event) => applyPreset(setter, formValue, event.target.value, capability),
+			}, MODEL_PRESETS.map((preset) => h('option', { key: preset.id, value: preset.id }, preset.label)));
+			const warningBanner = (text, bad) => (text
+				? h('p', { className: cx('dsh-kb-banner', bad ? 'dsh-kb-banner--bad' : 'dsh-kb-banner--info') }, text)
+				: null);
+			const sharedToggle = (formValue, setter) => h('label', { className: 'dsh-kb-check' },
+				h('input', {
+					type: 'checkbox',
+					checked: formValue.useShared !== false,
+					onChange: (event) => setter({ ...formValue, useShared: event.target.checked }),
+				}),
+				'沿用「连接」里的接口地址和 Key');
+
+			// ── 各页内容 ───────────────────────────────────────────────────
+			const panePath = h('section', { className: 'dsh-kb-card' },
+				h('h4', null, '存放目录'),
+				h('code', { className: 'dsh-kb-code' }, current.root || '（未初始化）'),
+				h('p', { className: 'dsh-kb-hint' },
+					'想换位置：在插件配置里设置 ',
+					h('code', null, 'root'),
+					'（插件页 → 知识库 → 配置），重启后生效。已有文件不会自动搬迁。'));
+
+			const paneIndex = h('section', { className: 'dsh-kb-card' },
+				h('h4', null, '索引状态'),
+				stats
+					? h('div', { className: 'dsh-kb-kv' },
+						h('span', null, '知识库'), h('strong', null, stats.kbs),
+						h('span', null, '文档'), h('strong', null, stats.docs),
+						h('span', null, '检索片段'), h('strong', null, stats.chunks),
+						h('span', null, '总大小'), h('strong', null, bytes(stats.bytes)),
+						h('span', null, '向量'), h('strong', null, stats.vectors))
+					: h('p', { className: 'dsh-kb-hint' }, '读取中…'),
+				(() => {
+					const progress = current.progress;
+					if (!progress) return null;
+					const working = progress.pending + progress.parsing;
+					if (!rebuilding && working === 0) return null;
+					const pct = progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
+					return h('div', { className: 'dsh-kb-progress', role: 'status' },
+						h('div', { className: 'dsh-kb-progressTrack' },
+							h('div', { className: 'dsh-kb-progressFill', style: { width: `${pct}%` } })),
+						h('div', { className: 'dsh-kb-progressText' },
+							working > 0
+								? `重建中：已完成 ${progress.done} / ${progress.total} 篇`
+									+ `${progress.parsing ? ` · 解析中 ${progress.parsing}` : ''}`
+									+ `${progress.queued ? ` · 排队 ${progress.queued}` : ''}`
+								: `重建完成：${progress.done} / ${progress.total} 篇`));
+				})(),
+				h('div', { className: 'dsh-kb-row2' },
+					h('button', {
+						type: 'button', className: 'dsh-kb-btn',
+						onClick: rebuildAll, disabled: rebuilding,
+					}, h(Icon, { name: 'refresh', size: 14 }), rebuilding ? '重建中…' : '重建全部索引'),
+					h('button', {
+						type: 'button', className: 'dsh-kb-btn',
+						onClick: () => loadState(current.kbId, true),
+					}, '刷新'),
+					h('button', {
+						type: 'button', className: 'dsh-kb-btn',
+						title: '删掉转换出来的 PDF 和逐页图片（下次打开会重新生成）',
+						onClick: async () => {
+							try {
+								const data = await api('/purge-previews', { method: 'POST' });
+								patch({ notice: `已清理 ${data.cleared} 篇文档的预览缓存`, previewInfo: null });
+							} catch (error) {
+								patch({ error: error.message || '清理失败' });
+							}
+						},
+					}, '清理预览缓存')));
+
+			const paneConnection = h('section', { className: 'dsh-kb-card' },
+				h('h4', null, '连接（模型服务的地址与 Key）'),
+				h('p', { className: 'dsh-kb-hint' },
+					'这里填一次，下面的向量检索和图片理解可以「沿用」。语音转写常是另一家服务，单独在它那页配置。'),
+				connForm
+					? h('div', { className: 'dsh-kb-form' },
+						field('类型', presetSelect(connForm, setConnForm, 'embedding'),
+							(capabilityWarning(connForm.preset || presetFor(connForm.baseUrl), 'embedding') || '选一个服务商，地址会自动填好')),
+						field('接口地址', h('input', {
+							type: 'text',
+							value: connForm.baseUrl || '',
+							placeholder: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+							onChange: (event) => setConnForm({
+								...connForm,
+								baseUrl: event.target.value,
+								preset: presetFor(event.target.value),
+							}),
+						}), '填到 /v1 为止；兼容 OpenAI 的 embeddings / chat/completions 即可'),
+						field('API Key', h('input', {
+							type: 'password',
+							value: connForm.apiKey || '',
+							placeholder: connForm.hasKey ? `已保存（尾号 ${connForm.keyTail}），留空表示不改` : '填服务商的 Key',
+							onChange: (event) => setConnForm({ ...connForm, apiKey: event.target.value }),
+						})),
+						h('div', { className: 'dsh-kb-row2' },
+							h('button', {
+								type: 'button', className: 'dsh-kb-btn dsh-kb-btn--primary',
+								onClick: saveConnection, disabled: connSaving,
+							}, connSaving ? '保存中…' : '保存'),
+							h('button', {
+								type: 'button', className: 'dsh-kb-btn',
+								onClick: testConnection, disabled: connProbing,
+							}, connProbing ? '测试中…' : '测试连接')),
+						connProbe
+							? h('div', { className: cx('dsh-kb-banner', connProbe.ok ? 'dsh-kb-banner--ok' : 'dsh-kb-banner--bad'), role: 'status' },
+								connProbe.ok ? `连接成功 · 维度 ${connProbe.dim || '?'}` : `连接失败：${connProbe.error}`)
+							: null,
+						connNotice ? h('p', { className: 'dsh-kb-hint' }, connNotice) : null)
+					: h('p', { className: 'dsh-kb-hint' }, '读取配置中…'));
+
+			// ── 三张模型页共用同一套版式：标题＋状态徽标 → 一句说明 → 表单（字段逐行）→ 按钮＋行内结果 ──
+			const modelActions = ({ save, saving, test, testing, probe, notice }) => h('div', { className: 'dsh-kb-actions' },
+				h('button', { type: 'button', className: 'dsh-kb-btn dsh-kb-btn--primary', onClick: save, disabled: saving },
+					saving ? '保存中…' : '保存'),
+				h('button', { type: 'button', className: 'dsh-kb-btn', onClick: test, disabled: testing },
+					testing ? '测试中…' : '测试连接'),
+				probe
+					? h('span', { className: cx('dsh-kb-inlineState', probe.ok ? 'dsh-kb-inlineState--ok' : 'dsh-kb-inlineState--bad') },
+						probe.ok
+							? (probe.dim ? `连接成功 · 维度 ${probe.dim}` : '连接成功')
+							: `失败：${probe.error}`)
 					: null,
-				current.notice ? h('p', { className: 'dsh-kb-hint' }, current.notice) : null);
+				notice ? h('span', { className: 'dsh-kb-inlineState' }, notice) : null);
+
+			const paneEmbedding = h('section', { className: 'dsh-kb-card' },
+				h('div', { className: 'dsh-kb-titleRow' },
+					h('h4', null, '向量检索'),
+					h('span', { className: cx('dsh-kb-pill', embeddingCaps?.enabled && 'dsh-kb-pill--ok') },
+						embeddingCaps?.enabled ? `已启用 · ${embeddingCaps.model}` : '未启用')),
+				h('p', { className: 'dsh-kb-hint' }, '让「意思相近但用词不同」也能命中。'),
+				form
+					? h('div', { className: 'dsh-kb-form' },
+						h('label', { className: 'dsh-kb-check' },
+							h('input', {
+								type: 'checkbox',
+								checked: Boolean(form.enabled),
+								onChange: (event) => setForm({ ...form, enabled: event.target.checked }),
+							}),
+							'启用'),
+						sharedToggle(form, setForm),
+						form.useShared === false
+							? h(React.Fragment, null,
+								field('类型', presetSelect(form, setForm, 'embedding')),
+								field('接口地址', h('input', {
+									type: 'text', value: form.baseUrl || '',
+									onChange: (event) => setForm({ ...form, baseUrl: event.target.value, preset: presetFor(event.target.value) }),
+								})))
+							: null,
+						field('模型', h('input', {
+							type: 'text',
+							value: form.model || '',
+							placeholder: 'text-embedding-v4',
+							onChange: (event) => setForm({ ...form, model: event.target.value }),
+						})),
+						form.useShared === false
+							? field('API Key', h('input', {
+								type: 'password',
+								value: form.apiKey || '',
+								placeholder: form.hasKey ? `已保存（尾号 ${form.keyTail}），留空不改` : '该服务的 Key',
+								onChange: (event) => setForm({ ...form, apiKey: event.target.value }),
+							}))
+							: null,
+						modelActions({
+							save: saveEmbedding, saving, test: testEmbedding, testing: probing,
+							probe, notice: formNotice,
+						}))
+					: h('p', { className: 'dsh-kb-hint' }, '读取配置中…'));
+
+			const paneVision = h('section', { className: 'dsh-kb-card' },
+				h('div', { className: 'dsh-kb-titleRow' },
+					h('h4', null, '图片理解'),
+					h('span', { className: cx('dsh-kb-pill', visionCaps?.enabled && 'dsh-kb-pill--ok') },
+						visionCaps?.enabled ? `已启用 · ${visionCaps.model}` : '未启用')),
+				h('p', { className: 'dsh-kb-hint' }, '图片没有文字层，开这个才能被搜到。'),
+				visionForm
+					? h('div', { className: 'dsh-kb-form' },
+						h('label', { className: 'dsh-kb-check' },
+							h('input', {
+								type: 'checkbox',
+								checked: Boolean(visionForm.enabled),
+								onChange: (event) => setVisionForm({ ...visionForm, enabled: event.target.checked }),
+							}),
+							'启用'),
+						sharedToggle(visionForm, setVisionForm),
+						visionForm.useShared === false
+							? h(React.Fragment, null,
+								field('类型', presetSelect(visionForm, setVisionForm, 'vision')),
+								field('接口地址', h('input', {
+									type: 'text', value: visionForm.baseUrl || '',
+									onChange: (event) => setVisionForm({ ...visionForm, baseUrl: event.target.value, preset: presetFor(event.target.value) }),
+								})))
+							: null,
+						field('模型', h('input', {
+							type: 'text',
+							value: visionForm.model || '',
+							placeholder: 'qwen3-vl-plus',
+							onChange: (event) => setVisionForm({ ...visionForm, model: event.target.value }),
+						})),
+						visionForm.useShared === false
+							? field('API Key', h('input', {
+								type: 'password',
+								value: visionForm.apiKey || '',
+								placeholder: visionForm.hasKey ? `已保存（尾号 ${visionForm.keyTail}），留空不改` : '留空则复用向量那把 Key',
+								onChange: (event) => setVisionForm({ ...visionForm, apiKey: event.target.value }),
+							}))
+							: null,
+						modelActions({
+							save: saveVision, saving: visionSaving, test: testVision, testing: visionProbing,
+							probe: visionProbe, notice: visionNotice,
+						}))
+					: h('p', { className: 'dsh-kb-hint' }, '读取配置中…'));
+
+			const paneAsr = (() => {
+				const preset = ASR_PRESETS.find((item) => item.id === (asrForm?.preset || 'qwen')) || ASR_PRESETS[0];
+				const keyHint = preset.provider === 'volc' ? 'appid:token' : preset.provider === 'qwen' ? '百炼的 Key' : '该服务的 Key';
+				return h('section', { className: 'dsh-kb-card' },
+					h('div', { className: 'dsh-kb-titleRow' },
+						h('h4', null, '语音转写'),
+						h('span', { className: cx('dsh-kb-pill', asrCaps?.usable && 'dsh-kb-pill--ok') },
+							asrCaps?.usable ? `已启用 · ${asrCaps.model}` : '未启用')),
+					h('p', { className: 'dsh-kb-hint' }, '上传后自动转文字、带时间戳；音频会发给你配置的服务。'),
+					asrForm
+						? h('div', { className: 'dsh-kb-form' },
+							h('label', { className: 'dsh-kb-check' },
+								h('input', {
+									type: 'checkbox',
+									checked: Boolean(asrForm.enabled),
+									onChange: (event) => setAsrForm({ ...asrForm, enabled: event.target.checked }),
+								}),
+								'启用'),
+							h('label', { className: 'dsh-kb-check' },
+								h('input', {
+									type: 'checkbox',
+									checked: Boolean(asrForm.useShared),
+									onChange: (event) => setAsrForm({ ...asrForm, useShared: event.target.checked }),
+								}),
+								'沿用连接'),
+							field('类型', h('select', {
+								className: 'dsh-kb-select',
+								value: asrForm.preset || 'qwen',
+								onChange: (event) => {
+									const picked = ASR_PRESETS.find((item) => item.id === event.target.value);
+									if (!picked) return;
+									setAsrForm({
+										...asrForm,
+										preset: picked.id,
+										provider: picked.provider,
+										baseUrl: picked.baseUrl || asrForm.baseUrl,
+										model: picked.model || asrForm.model,
+									});
+								},
+							}, ASR_PRESETS.map((item) => h('option', { key: item.id, value: item.id }, item.label)))),
+							asrForm.useShared
+								? null
+								: field('接口地址', h('input', {
+									type: 'text',
+									value: asrForm.baseUrl || '',
+									placeholder: preset.baseUrl || 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+									onChange: (event) => setAsrForm({ ...asrForm, baseUrl: event.target.value }),
+								})),
+							field('模型', h('input', {
+								type: 'text',
+								value: asrForm.model || '',
+								placeholder: preset.model || 'qwen3-asr-flash',
+								onChange: (event) => setAsrForm({ ...asrForm, model: event.target.value }),
+							})),
+							asrForm.useShared
+								? null
+								: field('API Key', h('input', {
+									type: 'password',
+									value: asrForm.apiKey || '',
+									placeholder: asrForm.hasKey ? `已保存（尾号 ${asrForm.keyTail}），留空不改` : keyHint,
+									onChange: (event) => setAsrForm({ ...asrForm, apiKey: event.target.value }),
+								})),
+							asrForm.useShared
+								? h('p', { className: 'dsh-kb-hint' }, `地址和 Key 沿用「连接」：${connForm?.baseUrl || '未配置'}`)
+								: null,
+							modelActions({
+								save: saveAsr, saving: asrSaving, test: testAsr, testing: asrProbing,
+								probe: asrProbe, notice: asrNotice,
+							}))
+						: h('p', { className: 'dsh-kb-hint' }, '读取配置中…'));
+			})();
+			const panes = {
+				path: panePath,
+				index: paneIndex,
+				connection: paneConnection,
+				embedding: paneEmbedding,
+				vision: paneVision,
+				asr: paneAsr,
+			};
+
+			return h('div', { className: 'dsh-kb-settings' },
+				h('div', { className: 'dsh-kb-settingsBody' },
+					h('nav', { className: 'dsh-kb-nav', role: 'tablist', 'aria-label': '设置分区' },
+						navItems.map((item) => (item.group
+							? h('div', { key: `g-${item.group}`, className: 'dsh-kb-navGroup' }, item.group)
+							: h('button', {
+								key: item.id,
+								type: 'button',
+								role: 'tab',
+								'aria-selected': tab === item.id,
+								className: cx('dsh-kb-navItem', tab === item.id && 'dsh-kb-navItem--on'),
+								onClick: () => setTab(item.id),
+							},
+							h('span', { className: cx('dsh-kb-navDot', `dsh-kb-navDot--${item.dot || 'idle'}`), 'aria-hidden': 'true' }),
+							item.label)))),
+					h('div', { className: 'dsh-kb-pane', role: 'tabpanel' },
+						panes[tab] || panes.path,
+						current.error
+							? h('p', { className: 'dsh-kb-banner dsh-kb-banner--bad', role: 'alert' }, current.error)
+							: null,
+						current.notice ? h('p', { className: 'dsh-kb-hint' }, current.notice) : null)));
 		}
 
 		// ── 左侧栏图标 ──────────────────────────────────────────────────────
@@ -2497,6 +3222,7 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 				'.dsh-kb-btn--danger{color:var(--dsw-alias-label-danger,#d14343);}',
 				'.dsh-kb-banner{display:flex;align-items:center;gap:8px;padding:7px 16px;font-size:12px;border-bottom:1px solid var(--dsw-alias-border-l1);}',
 				'.dsh-kb-banner--info{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);}',
+			'.dsh-kb-bannerText{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
 				'.dsh-kb-banner--bad{background:rgba(209,67,67,.10);color:var(--dsw-alias-label-danger,#d14343);}',
 				'.dsh-kb-bannerClose{margin-left:auto;border:none;background:transparent;color:inherit;cursor:pointer;display:inline-flex;}',
 				'.dsh-kb-body{display:flex;flex:1;min-height:0;}',
@@ -2520,7 +3246,50 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 				'.dsh-kb-dot{width:6px;height:6px;border-radius:50%;flex:none;}',
 				'.dsh-kb-dot--busy{background:var(--dsw-alias-label-warning,#d9a441);}',
 				'.dsh-kb-dot--bad{background:var(--dsw-alias-label-danger,#d14343);}',
-				'.dsh-kb-main{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden;}',
+			'.dsh-kb-badge{flex:none;font-size:11px;line-height:1;padding:3px 6px;border-radius:6px;color:var(--dsw-alias-label-secondary);background:color-mix(in srgb, var(--dsw-alias-border-light) 45%, transparent);font-variant-numeric:tabular-nums;}',
+			'.dsh-kb-media{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;width:100%;height:100%;min-height:0;padding:12px;}',
+			'.dsh-kb-video{max-width:100%;max-height:100%;width:auto;height:auto;border-radius:10px;background:#000;outline:none;}',
+			'.dsh-kb-media--big .dsh-kb-video{max-height:calc(100vh - 120px);width:100%;}',
+			'.dsh-kb-media--audio{justify-content:center;}',
+			'.dsh-kb-audioCover{width:200px;height:200px;object-fit:cover;border-radius:14px;border:1px solid var(--dsw-alias-border-light);}',
+			'.dsh-kb-audioCover--empty{display:flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-secondary);background:color-mix(in srgb, var(--dsw-alias-bg-layer-2) 70%, transparent);}',
+			'.dsh-kb-audioMeta{text-align:center;max-width:min(520px,90%);}',
+			'.dsh-kb-audioTitle{font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+			'.dsh-kb-audioSub{font-size:12px;color:var(--dsw-alias-label-secondary);margin-top:2px;}',
+			'.dsh-kb-audio{width:min(520px,90%);}',
+			'.dsh-kb-mediaNote{font-size:12.5px;color:var(--dsw-alias-label-warning,#d9a441);}',
+			'.dsh-kb-upload{display:flex;align-items:center;gap:10px;padding:8px 14px;margin:0 0 6px;border:1px solid var(--dsw-alias-border-light);border-radius:10px;background:color-mix(in srgb, var(--dsw-alias-bg-layer-2) 60%, transparent);font-size:12.5px;color:var(--dsw-alias-label-secondary);}',
+			'.dsh-kb-uploadName{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+			'.dsh-kb-uploadBar{flex:0 0 160px;height:6px;border-radius:3px;background:color-mix(in srgb, var(--dsw-alias-border-light) 60%, transparent);overflow:hidden;}',
+			'.dsh-kb-uploadFill{display:block;height:100%;background:var(--dsw-alias-label-brand,#4f7cff);transition:width .2s ease;}',
+			'.dsh-kb-uploadPct{flex:none;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary);}',
+			'.dsh-kb-menuSep{height:1px;margin:5px 8px;background:var(--dsw-alias-border-light);opacity:.7;}',
+			'.dsh-kb-hint--warn{color:var(--dsw-alias-label-warning,#d9a441);}',
+			'.dsh-kb-titleRow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:2px;}',
+			'.dsh-kb-titleRow h4{margin:0;}',
+			'.dsh-kb-pill{flex:none;font-size:11.5px;line-height:1;padding:4px 9px;border-radius:999px;background:color-mix(in srgb, var(--dsw-alias-border-light) 55%, transparent);color:var(--dsw-alias-label-secondary);}',
+			'.dsh-kb-pill--ok{background:rgba(63,185,80,.16);color:#3fb950;}',
+			'.dsh-kb-checks{display:flex;align-items:center;gap:18px;flex-wrap:wrap;}',
+			'.dsh-kb-fieldRow{display:grid;grid-template-columns:1fr 1fr;gap:10px;}',
+			'.dsh-kb-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}',
+			'.dsh-kb-inlineState{font-size:12.5px;color:var(--dsw-alias-label-secondary);}',
+			'.dsh-kb-inlineState--ok{color:#3fb950;}',
+			'.dsh-kb-inlineState--bad{color:var(--dsw-alias-label-danger,#d14343);}',
+			'@media (max-width:560px){.dsh-kb-fieldRow{grid-template-columns:1fr;}}',
+			'.dsh-kb-hitTime{display:inline-block;margin-right:6px;padding:1px 6px;border-radius:6px;background:color-mix(in srgb, var(--dsw-alias-label-brand,#4f7cff) 18%, transparent);color:var(--dsw-alias-label-brand,#4f7cff);font-size:11.5px;font-variant-numeric:tabular-nums;}',
+			'.dsh-kb-settingsBody{display:grid;grid-template-columns:168px minmax(0,1fr);gap:14px;align-items:start;}',
+			'.dsh-kb-nav{display:flex;flex-direction:column;gap:2px;position:sticky;top:0;}',
+			'.dsh-kb-navGroup{margin:10px 0 4px;padding-left:10px;font-size:11.5px;letter-spacing:.04em;color:var(--dsw-alias-label-secondary);}',
+			'.dsh-kb-navGroup:first-child{margin-top:0;}',
+			'.dsh-kb-navItem{display:flex;align-items:center;gap:8px;width:100%;padding:7px 10px;border:none;border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;text-align:left;cursor:pointer;}',
+			'.dsh-kb-navItem:hover{background:var(--dsw-alias-bg-layer-2);}',
+			'.dsh-kb-navItem--on{background:color-mix(in srgb, var(--dsw-alias-label-brand,#4f7cff) 14%, transparent);color:var(--dsw-alias-label-brand,#4f7cff);font-weight:600;}',
+			'.dsh-kb-navDot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--dsw-alias-border-light);}',
+			'.dsh-kb-navDot--ok{background:#3fb950;}',
+			'.dsh-kb-navDot--warn{background:var(--dsw-alias-label-warning,#d9a441);}',
+			'.dsh-kb-navDot--idle{background:var(--dsw-alias-border-light);}',
+			'.dsh-kb-pane{min-width:0;}',
+			'@media (max-width:720px){.dsh-kb-settingsBody{grid-template-columns:1fr;}.dsh-kb-nav{flex-direction:row;flex-wrap:wrap;position:static;}.dsh-kb-navGroup{display:none;}}',				'.dsh-kb-main{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden;}',
 				'.dsh-kb-empty{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:40px 28px;color:var(--dsw-alias-label-secondary);}',
 				'.dsh-kb-empty--side{padding:18px 16px;}',
 				'.dsh-kb-emptyIcon{color:var(--dsw-alias-border-l1);}',
@@ -2939,7 +3708,10 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 		const plugin = { inject: ['slots'], apply };
 		// 仅测试用：让离线冒烟测试能摆出各种状态再渲染（浏览器里不生效）
 		if (typeof globalThis !== 'undefined' && globalThis.__DSH_KB_TEST__) {
-			plugin.__test = { patch, state, askText, askConfirm, renderText: renderMarkdown, renderMarkdown, isImage, sheetNodes };
+			plugin.__test = {
+				patch, state, askText, askConfirm, renderText: renderMarkdown, renderMarkdown, isImage, sheetNodes,
+				collectTransitions, describeDone, notify, BUSY_STATUSES,
+			};
 		}
 		return plugin;
 	},

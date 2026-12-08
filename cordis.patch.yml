@@ -9,6 +9,19 @@
         root: ''
         # 单个文件大小上限（字节），默认 64 MiB
         maxFileBytes: 67108864
+        # 视频 / 音频单独的上限（默认 1 GiB / 300 MiB）
+        maxVideoBytes: 1073741824
+        maxAudioBytes: 314572800
+        # ffmpeg / ffprobe 路径；留空自动探测 PATH 和常见安装位置
+        # ffmpegPath: 'C:\\ffmpeg\\bin\\ffmpeg.exe'
+        # ffprobePath: 'C:\\ffmpeg\\bin\\ffprobe.exe'
+        # 语音转写（可选）：默认关——开了会把音频发给下面配置的服务
+        asr:
+          enabled: false
+          provider: 'qwen'
+          baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1'
+          model: 'qwen3-asr-flash'
+          language: 'zh'
         # 解析队列并发（1-2 比较稳妥）
         parseConcurrency: 1
         # 向量检索：地址和模型给出厂默认（百炼），**密钥请填在界面上**，

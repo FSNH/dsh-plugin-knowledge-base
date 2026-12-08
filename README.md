@@ -370,6 +370,25 @@ $DSH_HOME/kb/
 | doc / ppt / xls（老格式） | ✅ | — | ❌ 会提示 |
 | pdf | ✅（浏览器阅读器） | — | ✅ 有文字层的；扫描件会提示 |
 | png / jpg / gif / webp / bmp / svg | ✅ | — | 开「图片理解」后可搜（描述成文字再索引） |
+| mp4 / m4v / webm（视频） | ✅ 内置 `<video>` 播放器 | — | 元数据（时长 / 分辨率 / 编码）+ 文件名 |
+| mov / mkv / avi / wmv / flv / mp4(H.265) | ✅ 自动转码成 mp4 再播 | — | 同上（转码后可搜 `已转码`） |
+| mp3 / m4a / aac / wav / flac / ogg / opus | ✅ 内置 `<audio>` 播放器 | — | 元数据（时长 / 采样率 / 声道）+ 文件名 |
+| wma / ape / amr | ✅ 自动转码成 m4a 再播 | — | 同上 |
+| srt / vtt（字幕） | —（拼到媒体上） | ✅ 带时间轴 | ✅ 每块带起止时间，检索可跳转 |
+
+视频与音频依赖本机 **ffmpeg / ffprobe**（自动探测 PATH 与常见安装位置，也可在 `cordis.patch.yml` 里写 `ffmpegPath`）。
+没有 ffmpeg 时：mp4 / webm / mp3 / m4a 等浏览器原生格式**照样能播**，只是没有时长、封面和转码能力；其它容器会明确提示装 ffmpeg。
+
+单个上限：普通文件 64 MB、视频 1 GB、音频 300 MB（`maxFileBytes` / `maxVideoBytes` / `maxAudioBytes` 可改）。
+
+**语音转写的服务商**（设置页可选，国内优先）：阿里云百炼「千问 ASR」（默认，有百炼 Key 就能用，无逐句时间轴）、字节「豆包语音」（返回逐句时间轴，Key 填 `appid:token`）、以及 OpenAI 兼容的 Groq / OpenAI / 硅基流动。
+
+**上传后自动处理**：视频/音频入库时会先看有没有内嵌字幕轨——有就直接抽出来（不外发）；没有且开了「语音转写」，就在后台抽音轨转成文字（音频会发给你配置的服务）。两种情况都会生成带时间戳的索引和播放器字幕。
+
+**字幕**：`.srt` / `.vtt` 可以直接拖进来——同名视频/音频已在库里时会自动挂上去（播放器显示字幕、搜索命中带时间徽标、点击跳到那一刻）；也可以在视频那一行的「⋯ → 导入字幕…」手工挂。
+
+超过 24 MB 的文件走**分片上传**：切 8 MB 一片、逐片带进度、支持取消；中途断了重传会跳过已收到的分片（断点续传）。合并时按 sha256 去重，同一个文件传两次不会占两份空间。
+播放走 HTTP Range，所以能拖动进度条；转码在后台队列里跑，状态显示「转码中」。
 
 ## 架构
 
@@ -390,6 +409,18 @@ $env:ELECTRON_RUN_AS_NODE=1
 
 # Client：模块注册 / 插槽 / 各种状态渲染 / 树展开 / 缩略图 / 大屏 / 设置
 & "<DeepSeek Harness.exe>" test/client-smoke.mjs
+
+# 媒体：HTTP 层跑一遍上传 / Range 播放 / 封面 / 超限拒绝（需要 ffmpeg）
+& "<DeepSeek Harness.exe>" test/media-http.mjs
+
+# 分片上传：23 MB 视频切 3 片合并 + 首尾 Range 校验
+& "<DeepSeek Harness.exe>" test/upload-chunk.mjs
+
+# 字幕：解析 / 切块 / VTT 输出
+& "<DeepSeek Harness.exe>" test/subtitle.mjs
+
+# 自动字幕：内嵌轨抽取 + ASR 转写（用一个假 ASR 服务跑）
+& "<DeepSeek Harness.exe>" test/asr.mjs
 
 # 向量检索链路：自带一个假 embeddings 服务，验证写入向量 + hybrid 检索 + 接口挂了降级
 & "<DeepSeek Harness.exe>" test/vector.mjs

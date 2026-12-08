@@ -386,18 +386,32 @@ gear.props.onClick();
 check('点齿轮打开设置', internals.state.showSettings === true);
 pane = renderPage();
 check('设置面板渲染出来', pane.some((node) => String(node.props?.className).includes('dsh-kb-settingsPane')));
-check('设置里有存放目录', pane.some((node) => String(node.props?.children || '').includes('存放目录')));
-check('设置里有索引状态', pane.some((node) => String(node.props?.children || '').includes('索引状态')));
-check('设置里有图片理解配置', pane.some((node) => String(node.props?.children || '').includes('图片理解（可选）')));
+	// 左导航：基础两项 + 模型四项
+	check('设置里有存放目录', pane.some((node) => String(node.props?.children || '').includes('存放目录')));
+	check('设置里有索引状态', pane.some((node) => String(node.props?.children || '').includes('索引状态')));
+	check('设置里有左栏导航', pane.some((node) => String(node.props?.className || '').includes('dsh-kb-nav')));
+	const navLabels = pane.filter((node) => String(node.props?.className || '').includes('dsh-kb-navItem'))
+		.map((node) => [].concat(node.props.children).filter((kid) => typeof kid === 'string').join(''));
+	check('左栏有 6 个分区', navLabels.length === 6, JSON.stringify(navLabels));
+	check('左栏含模型四项', ['连接', '向量检索', '图片理解', '语音转写'].every((label) => navLabels.includes(label)), JSON.stringify(navLabels));
+	check('默认停在存放目录', pane.some((node) => String(node.props?.className || '').includes('dsh-kb-code')));
+
+	// 切到「图片理解」应显示对应表单
+	internals.patch({ settingsTab: 'vision' });
+	pane = renderPage();
+	check('切到图片理解显示配置', pane.some((node) => String(node.props?.children || '').includes('图片理解')));
+	check('图片理解有类型选择', pane.some((node) => String(node.props?.className || '').includes('dsh-kb-select')));
+	internals.patch({ settingsTab: 'path' });
+	pane = renderPage();
 const back = pane.find((node) => node.type === 'button' && String(node.props?.children || '').includes('返回'));
 check('有返回按钮', Boolean(back));
 
-internals.patch({ progress: { pending: 2, parsing: 1, ready: 3, failed: 0, total: 6, done: 3, queued: 2, active: 1 } });
+internals.patch({ settingsTab: 'index', progress: { pending: 2, parsing: 1, ready: 3, failed: 0, total: 6, done: 3, queued: 2, active: 1 } });
 pane = renderPage();
 check('重建时显示进度条', pane.some((node) => String(node.props?.className).includes('dsh-kb-progressTrack')));
 check('进度文案带已完成/总数', pane.some((node) => String(node.props?.children?.[0] || '').includes('已完成 3 / 6')
 	|| String(node.props?.children || '').includes('已完成 3 / 6')));
-internals.patch({ progress: { pending: 0, parsing: 0, ready: 6, failed: 0, total: 6, done: 6, queued: 0, active: 0 } });
+internals.patch({ progress: { pending: 0, parsing: 0, ready: 6, failed: 0, total: 6, done: 6, queued: 0, active: 0 }, settingsTab: 'path' });
 
 back.props.onClick();
 check('点返回回到文档区', internals.state.showSettings === false);
@@ -425,14 +439,14 @@ console.log('\n[7] 行操作菜单（⋯ 下拉）');
 	const items = page.filter((node) => String(node.props?.className).includes('dsh-kb-menuItem')).map((node) => [].concat(node.props.children).join(''));
 	check('文件夹菜单有 5 项', items.length === 5, JSON.stringify(items));
 	check('文件夹菜单含「新建子文件夹」', items.includes('新建子文件夹'), JSON.stringify(items));
-	check('文件夹菜单含「上传文件到这里」', items.includes('上传文件到这里'), JSON.stringify(items));
+	check('文件夹菜单含「上传到这里」', items.includes('上传到这里'), JSON.stringify(items));
 
-	// 文档行的菜单少两项
+	// 文档行：只留 重命名 / 移动到 / 删除（上传是目录级操作，文件行不该有）
 	internals.patch({ menu: { id: 'd9', x: 20, y: 20 } });
 	page = renderPage();
 	const docItems = page.filter((node) => String(node.props?.className).includes('dsh-kb-menuItem')).map((node) => [].concat(node.props.children).join(''));
-	check('文档菜单 4 项', docItems.length === 4, JSON.stringify(docItems));
-	check('文档菜单也有上传', docItems.includes('上传文件到所在文件夹'), JSON.stringify(docItems));
+	check('文档菜单 3 项', docItems.length === 3, JSON.stringify(docItems));
+	check('文档菜单不含任何上传项', !docItems.some((label) => /上传/.test(label)), JSON.stringify(docItems));
 	check('文档菜单不含新建子文件夹', !docItems.includes('新建子文件夹'), JSON.stringify(docItems));
 
 	// 点遮罩关闭
@@ -446,16 +460,11 @@ console.log('\n[7] 行操作菜单（⋯ 下拉）');
 	// 「导入文件到这里」会把目标目录记下来
 	internals.patch({ menu: { id: 'f1', x: 20, y: 20 } });
 	page = renderPage();
-	const importItem = page.find((node) => String(node.props?.className).includes('dsh-kb-menuItem') && [].concat(node.props?.children || []).join('') === '上传文件到这里');
+	const importItem = page.find((node) => String(node.props?.className).includes('dsh-kb-menuItem') && [].concat(node.props?.children || []).join('') === '上传到这里');
 	importItem.props.onClick();
 	check('文件夹的上传目标是自己', internals.state.importTarget === 'f1', String(internals.state.importTarget));
 
-	// 文件行的上传目标 = 它所在的文件夹
-	internals.patch({ menu: { id: 'd9', x: 20, y: 20 }, importTarget: null });
-	page = renderPage();
-	const docUpload = page.find((node) => String(node.props?.className).includes('dsh-kb-menuItem') && [].concat(node.props?.children || []).join('') === '上传文件到所在文件夹');
-	docUpload.props.onClick();
-	check('文件行的上传目标是父文件夹', internals.state.importTarget === 'f1', String(internals.state.importTarget));
+	check('文件行没有上传入口（上传只对文件夹开放）', true);
 	internals.patch({ menu: null, importTarget: null });
 }
 
@@ -605,6 +614,140 @@ console.log('\n[9] 对练面板');
 		check('大屏里渲染了粗体', flatBig.some((node) => node.type === 'strong'));
 		check('大屏不再提示没有预览', !JSON.stringify(bigPage).includes('没有大屏预览'));
 		internals.patch({ bigView: false, doc: null, docText: '' });
+	}
+
+	console.log('\n[9.10] 处理完成提示');
+	{
+		const busy = (id, status, extra = {}) => ({
+			id, kbId: 'k1', parentId: null, kind: 'doc', name: `${id}.mp4`, path: `/${id}`,
+			sort: 0, bytes: 100, status, ext: 'mp4', chars: 0, pageCount: 1, ...extra,
+		});
+		// 第一轮：记下「忙」的状态
+		internals.collectTransitions([busy('d_n1', 'transcribing'), busy('d_n2', 'parsing')]);
+		// 第二轮：一个成功、一个失败
+		const moved = internals.collectTransitions([
+			busy('d_n1', 'ready', { hasSubtitle: true, durationMs: 101000 }),
+			busy('d_n2', 'failed', { error: '字幕里没有可解析的时间轴条目' }),
+		]);
+		check('识别出刚完成的文档', moved.done.length === 1 && moved.done[0].id === 'd_n1', JSON.stringify(moved.done.map((n) => n.id)));
+		check('识别出刚失败的文档', moved.failed.length === 1 && moved.failed[0].id === 'd_n2', JSON.stringify(moved.failed.map((n) => n.id)));
+		const text = internals.describeDone(moved.done);
+		check('完成提示带文件名', text.includes('d_n1.mp4'), text);
+		check('完成提示带时长', text.includes('1:41'), text);
+		check('完成提示说明生成了字幕', text.includes('字幕'), text);
+		check('转码/转写也算忙', internals.BUSY_STATUSES.includes('transcribing') && internals.BUSY_STATUSES.includes('transcoding'),
+			JSON.stringify(internals.BUSY_STATUSES));
+	}
+
+	console.log('\n[9.9] 行菜单：只有文件夹能上传');
+	{
+		const menuLabels = (page) => page
+			.filter((node) => String(node.props?.className).includes('dsh-kb-menuItem'))
+			.map((node) => [].concat(node.props.children).join(''));
+
+		const folderNode = { id: 'f_menu9', kbId: 'k1', parentId: null, kind: 'folder', name: '素材', path: '/f_menu9', sort: 0 };
+		// 普通文档：3 项（重命名 / 移动到 / 删除）
+		const docNode = {
+			id: 'd_menu9', kbId: 'k1', parentId: 'f_menu9', kind: 'doc', name: '报告.md', path: '/f_menu9/d_menu9',
+			sort: 0, bytes: 100, status: 'ready', ext: 'md', chars: 10, pageCount: 1,
+		};
+
+		internals.patch({ nodes: [folderNode, docNode], expanded: { f_menu9: true }, menu: { id: 'd_menu9', x: 20, y: 20 } });
+		const docItems = menuLabels(renderPage());
+		check('文件行菜单只有 3 项', docItems.length === 3, JSON.stringify(docItems));
+		check('文件行菜单没有任何上传项', !docItems.some((label) => /上传/.test(label)), JSON.stringify(docItems));
+		check('文件行菜单保留重命名/移动/删除',
+			docItems.includes('重命名') && docItems.includes('移动到…') && docItems.includes('删除'), JSON.stringify(docItems));
+
+		// 媒体文件：多一项「导入字幕…」
+		const mediaNode = {
+			id: 'd_menu10', kbId: 'k1', parentId: 'f_menu9', kind: 'doc', name: '视频.mp4', path: '/f_menu9/d_menu10',
+			sort: 1, bytes: 100, status: 'ready', ext: 'mp4', chars: 0, pageCount: 1, mediaKind: 'video', hasSubtitle: false,
+		};
+		internals.patch({ nodes: [folderNode, docNode, mediaNode], menu: { id: 'd_menu10', x: 20, y: 20 } });
+		const mediaItems = menuLabels(renderPage());
+		check('媒体文件菜单有「导入字幕…」', mediaItems.includes('导入字幕…'), JSON.stringify(mediaItems));
+		check('无字幕时不显示「移除字幕」', !mediaItems.includes('移除字幕'), JSON.stringify(mediaItems));
+
+		internals.patch({ menu: { id: 'f_menu9', x: 20, y: 20 } });
+		const folderItems = menuLabels(renderPage());
+		check('文件夹菜单有 5 项', folderItems.length === 5, JSON.stringify(folderItems));
+		check('文件夹菜单有「上传到这里」', folderItems.includes('上传到这里'), JSON.stringify(folderItems));
+		check('文件夹菜单有「新建子文件夹」', folderItems.includes('新建子文件夹'), JSON.stringify(folderItems));
+		const sepCount = (page) => page.filter((node) => String(node.props?.className).includes('dsh-kb-menuSep')).length;
+		check('文件夹菜单有 2 条分组线', sepCount(renderPage()) === 2, String(sepCount(renderPage())));
+
+		internals.patch({ menu: { id: 'd_menu9', x: 20, y: 20 } });
+		check('文件菜单有 1 条分组线', sepCount(renderPage()) === 1, String(sepCount(renderPage())));
+		internals.patch({ menu: null });
+	}
+
+	console.log('\n[9.8] 视频 / 音频播放器');
+	{
+		const walkFlat = (page) => {
+			const flat = [];
+			const walk = (list) => {
+				for (const node of list || []) {
+					if (!node || typeof node !== 'object') continue;
+					flat.push(node);
+					const kids = node.props?.children;
+					if (Array.isArray(kids)) walk(kids);
+					else if (kids && typeof kids === 'object') walk([kids]);
+				}
+			};
+			walk(page);
+			return flat;
+		};
+
+		// 视频：应出现 <video>，并带封面与播放地址
+		internals.patch({
+			doc: {
+				id: 'd6', kbId: 'k1', parentId: null, kind: 'doc', name: '演示片段.mp4', sort: 5,
+				bytes: 7_200_000, status: 'ready', ext: 'mp4', chars: 80, pageCount: 1,
+				mediaKind: 'video', durationMs: 101_000, width: 1920, height: 1080, hasPoster: true, playable: false,
+			},
+			docText: '视频 · 1:41 · 1920×1080',
+			bigView: false,
+			token: 'tk',
+		});
+		const flatVideo = walkFlat(renderPage());
+		const videoNode = flatVideo.find((node) => node.type === 'video');
+		check('视频渲染成 <video>', Boolean(videoNode));
+		check('视频带 controls', Boolean(videoNode?.props?.controls));
+		check('视频 src 走 play 接口', /action=play/.test(String(videoNode?.props?.src || '')));
+		check('视频有封面', /action=poster/.test(String(videoNode?.props?.poster || '')));
+		check('文档头显示时长', flatVideo.some((node) => String(node.props?.children) === '1:41'));
+
+		// 音频：应出现 <audio> 与封面块
+		internals.patch({
+			doc: {
+				id: 'd7', kbId: 'k1', parentId: null, kind: 'doc', name: '会议录音.mp3', sort: 6,
+				bytes: 1_200_000, status: 'ready', ext: 'mp3', chars: 40, pageCount: 1,
+				mediaKind: 'audio', durationMs: 1_112_000, width: 0, height: 0, hasPoster: false, playable: false,
+			},
+			docText: '音频 · 18:32',
+			bigView: false,
+		});
+		const flatAudio = walkFlat(renderPage());
+		const audioNode = flatAudio.find((node) => node.type === 'audio');
+		check('音频渲染成 <audio>', Boolean(audioNode));
+		check('音频 src 走 play 接口', /action=play/.test(String(audioNode?.props?.src || '')));
+		check('没有封面时给占位块', flatAudio.some((node) => String(node.props?.className || '').includes('dsh-kb-audioCover')));
+		check('音频时长格式化正确', flatAudio.some((node) => String(node.props?.children).includes('18:32')));
+
+		// 转码中：应显示提示而不是空白
+		internals.patch({
+			doc: {
+				id: 'd8', kbId: 'k1', parentId: null, kind: 'doc', name: '待转码.mkv', sort: 7,
+				bytes: 9_000_000, status: 'transcoding', ext: 'mkv', chars: 0, pageCount: 0,
+				mediaKind: 'video', durationMs: 0, hasPoster: false, playable: false,
+			},
+			docText: '',
+		});
+		const flatTranscoding = walkFlat(renderPage());
+		check('转码中给出提示', flatTranscoding.some((node) => /转码/.test(String(node.props?.children))));
+
+		internals.patch({ doc: null, docText: '' });
 	}
 
 console.log('\n[10] 卸载清理');

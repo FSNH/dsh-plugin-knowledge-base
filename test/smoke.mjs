@@ -10,6 +10,7 @@ import { openStore } from '../lib/store.mjs';
 import { createEmbedder, createIndex } from '../lib/index.mjs';
 import { createPipeline } from '../lib/pipeline.mjs';
 import { createKnowledgeBaseTools } from '../lib/tools.mjs';
+import { createMediaToolkit } from '../lib/media.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const failures = [];
@@ -55,16 +56,17 @@ const logger = { info: () => {}, warn: (message) => console.log(`  warn: ${messa
 const store = openStore({ root, logger });
 const embedder = createEmbedder({ config: { enabled: false }, logger });
 const index = createIndex({ store, embedder });
-const pipeline = createPipeline({ store, index, embedder, logger, config: { parseConcurrency: 1 } });
+const media = createMediaToolkit({ config: {}, logger });
+const pipeline = createPipeline({ store, index, embedder, logger, config: { parseConcurrency: 1 }, media });
 
 const kb = store.createKb({ id: 'k_test0001', name: '产品资料', now: Date.now() });
 const folder = store.createNode({ id: 'f_test0001', kbId: kb.id, parentId: null, kind: 'folder', name: '登记证', now: Date.now() });
 
-function addDoc({ id, name, ext, buffer, mime = 'application/octet-stream' }) {
+function addDoc({ id, name, ext, buffer, mime = 'application/octet-stream', parent = folder.id }) {
 	const filePath = path.join(store.filesDir, `${id}.${ext}`);
 	fs.writeFileSync(filePath, buffer);
 	store.createNode({
-		id, kbId: kb.id, parentId: folder.id, kind: 'doc', name, now: Date.now(),
+		id, kbId: kb.id, parentId: parent, kind: 'doc', name, now: Date.now(),
 		ext, mime, bytes: buffer.length, filePath, status: 'pending',
 	});
 	return filePath;
@@ -237,6 +239,76 @@ console.log('\n[6] 检索日志与看板聚合');
 console.log('\n[7] 统计');
 console.log(`  ${JSON.stringify(store.stats())}`);
 
+console.log('\n[8] 视频 / 音频');
+{
+	const probe = media.describe();
+	console.log(`  ffmpeg=${probe.available ? '可用' : '未安装'}  ${probe.ffmpeg || '(空)'}`);
+	const { execFileSync } = await import('node:child_process');
+	const makeMedia = (args, outPath) => {
+		try {
+			execFileSync(probe.ffmpeg, ['-y', ...args, outPath], { stdio: 'pipe', timeout: 60_000 });
+		} catch (error) {
+			const stderr = String(error.stderr || '');
+			console.log('  FAIL 生成测试媒体失败');
+			console.log(stderr.trim().split('\n').slice(-6).map((line) => `    ${line}`).join('\n'));
+			throw error;
+		}
+		return fs.readFileSync(outPath);
+	};
+
+	if (probe.available) {
+		// 原生可播：mp4（不转码，但要有时长/分辨率/封面）
+		const mp4 = makeMedia(['-f', 'lavfi', '-i', 'testsrc=duration=2:size=320x240:rate=10',
+			'-f', 'lavfi', '-i', 'sine=frequency=440:duration=2',
+			'-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest'],
+			path.join(root, 'src-demo.mp4'));
+		addDoc({ id: 'd_test0101', name: '演示片段.mp4', ext: 'mp4', buffer: mp4, mime: 'video/mp4', parent: null });
+		await pipeline.ingest('d_test0101');
+		const video = store.getNode('d_test0101');
+		check('mp4 解析成功', video.status === 'ready', video.error || '');
+		check('mp4 有时长', video.durationMs > 1000, `durationMs=${video.durationMs}`);
+		check('mp4 有分辨率', video.width === 320 && video.height === 240, `${video.width}x${video.height}`);
+		check('mp4 有封面', video.hasPoster === true);
+		check('mp4 不需要转码文件', video.playable === false);
+		const videoHits = await index.search({ query: '演示片段', limit: 5 });
+		const videoHit = videoHits.hits.find((hit) => (hit.nodeId || hit.docId) === 'd_test0101');
+		check('mp4 元数据可检索', Boolean(videoHit),
+			`hits=${videoHits.hits.length} 首条=${videoHits.hits[0]?.name} keys=${videoHits.hits[0] ? Object.keys(videoHits.hits[0]).join(',') : '-'}`);
+
+		// 音频：mp3 + 内嵌封面（这里不带封面，验证「没有封面也不报错」）
+		const mp3 = makeMedia(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-c:a', 'libmp3lame'],
+			path.join(root, 'src-demo.mp3'));
+		addDoc({ id: 'd_test0102', name: '会议录音.mp3', ext: 'mp3', buffer: mp3, mime: 'audio/mpeg', parent: null });
+		await pipeline.ingest('d_test0102');
+		const audio = store.getNode('d_test0102');
+		check('mp3 解析成功', audio.status === 'ready', audio.error || '');
+		check('mp3 有时长', audio.durationMs > 1000, `durationMs=${audio.durationMs}`);
+		check('mp3 mediaKind=audio', audio.mediaKind === 'audio', audio.mediaKind);
+
+		// 需要转码：mkv（内容其实是 mp4，但扩展名走转码分支）
+		addDoc({ id: 'd_test0103', name: '需要转码.mkv', ext: 'mkv', buffer: mp4, mime: 'video/x-matroska', parent: null });
+		await pipeline.ingest('d_test0103');
+		const mkv = store.getNode('d_test0103');
+		check('mkv 转码后可用', mkv.status === 'ready', mkv.error || '');
+		check('mkv 产出可播文件', mkv.playable === true);
+		const playFile = path.join(store.filesDir, 'd_test0103.play.mp4');
+		check('mkv 转码文件存在', fs.existsSync(playFile) && fs.statSync(playFile).size > 0);
+	} else {
+		// 没有 ffmpeg：原生 mp4 仍可入库（只是没有元数据），mkv 明确报错
+		const fakeMp4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmp42'), Buffer.alloc(64)]);
+		addDoc({ id: 'd_test0104', name: '无元数据.mp4', ext: 'mp4', buffer: fakeMp4, mime: 'video/mp4', parent: null });
+		await pipeline.ingest('d_test0104');
+		const plain = store.getNode('d_test0104');
+		check('无 ffmpeg 时 mp4 仍入库', plain.status === 'ready', plain.error || '');
+		addDoc({ id: 'd_test0105', name: '无 ffmpeg.mkv', ext: 'mkv', buffer: fakeMp4, mime: 'video/x-matroska', parent: null });
+		await pipeline.ingest('d_test0105');
+		const mkv = store.getNode('d_test0105');
+		check('无 ffmpeg 时 mkv 明确失败', mkv.status === 'failed' && /ffmpeg/.test(mkv.error || ''), mkv.error || '');
+	}
+}
+
+console.log('\n全部通过 ✓');
+
 store.close();
 fs.rmSync(root, { recursive: true, force: true });
 
@@ -245,4 +317,5 @@ if (failures.length) {
 	for (const item of failures) console.log(` - ${item}`);
 	process.exit(1);
 }
-console.log('\n全部通过 ✓');
+
+

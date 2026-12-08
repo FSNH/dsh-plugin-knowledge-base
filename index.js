@@ -16,6 +16,9 @@ import { openStore } from './lib/store.mjs';
 import { createEmbedder, createIndex } from './lib/index.mjs';
 import { createPipeline } from './lib/pipeline.mjs';
 import { createPreviewer } from './lib/preview.mjs';
+import { createMediaToolkit } from './lib/media.mjs';
+import { createChunkedUpload } from './lib/upload.mjs';
+import { createAsrClient } from './lib/asr.mjs';
 import { createKnowledgeBaseTools } from './lib/tools.mjs';
 import { createSettingsStore } from './lib/settings.mjs';
 import { createVisionClient } from './lib/vision.mjs';
@@ -76,7 +79,26 @@ export function apply(ctx, config = {}) {
 	// Office 原版式预览要用宿主的 officeKit（LibreOffice 转换），它可能比本插件晚加载，
 	// 所以用 getter 在调用时取。
 	const previewer = createPreviewer({ store, getOfficeKit: () => ctx.get('officeKit'), logger });
-	const pipeline = createPipeline({ store, index, embedder, vision, logger, config, previewer });
+	// 视频/音频：本机 ffmpeg 探测、封面、转码（没有 ffmpeg 也能播原生格式）
+	const media = createMediaToolkit({ config, logger });
+	// 语音转写（可选）：同样 settings.json > YAML，默认关（音频会离开本机）
+	const resolveAsr = () => {
+		if (settings.hasSaved('asr')) return settings.asrEffective();
+		const base = config.asr ?? {};
+		return {
+			provider: base.provider ?? '',
+			enabled: Boolean(base.enabled),
+			baseUrl: base.baseUrl ?? '',
+			model: base.model ?? '',
+			apiKey: base.apiKey ?? '',
+			language: base.language ?? 'zh',
+		};
+	};
+	const asr = createAsrClient({ resolve: resolveAsr, logger, media });
+	const pipeline = createPipeline({ store, index, embedder, vision, logger, config, previewer, media, asr });
+	// 大文件分片上传：会话放 tmp/uploads，断了能续；启动时清掉过期会话
+	const chunked = createChunkedUpload({ store, config, logger });
+	try { chunked.purgeStale(); } catch (error) { logger.warn?.(`[knowledge-base] 清理上传会话失败：${error?.message || error}`); }
 
 	// ── HTTP 路由 ──────────────────────────────────────────────────────────
 	// 二进制预览（<img>/<iframe>）带不了自定义头，给它一条带启动令牌的通道。
@@ -87,7 +109,7 @@ export function apply(ctx, config = {}) {
 	const exam = createExam({ store, logger });
 
 	const { routes } = createRoutes({
-		store, index, pipeline, embedder, vision, settings, config, logger, webServer, token, previewer, exam,
+		store, index, pipeline, embedder, vision, settings, config, logger, webServer, token, previewer, exam, media, chunked, asr,
 	});
 	for (const route of routes) {
 		ctx.effect(() => webServer.register(route), `knowledge-base: ${route.path}`);
