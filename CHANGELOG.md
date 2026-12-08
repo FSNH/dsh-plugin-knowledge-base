@@ -3,7 +3,7 @@
 本文件记录每个版本改了什么。日期为发布日期（本地时区）。
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [未发布]
+## [0.5.1] - 2026-12-08
 
 ### 新增
 - **`kb_upload`：在对话里把文件存进知识库**
