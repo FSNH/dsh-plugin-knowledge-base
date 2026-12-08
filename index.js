@@ -21,6 +21,7 @@ import { createChunkedUpload } from './lib/upload.mjs';
 import { createAsrClient } from './lib/asr.mjs';
 import { createKnowledgeBaseTools } from './lib/tools.mjs';
 import { createLocalUploader } from './lib/uploader.mjs';
+import { createPendingDecisions } from './lib/pending.mjs';
 import { createSettingsStore } from './lib/settings.mjs';
 import { createVisionClient } from './lib/vision.mjs';
 import { createRoutes } from './lib/routes.mjs';
@@ -110,7 +111,7 @@ export function apply(ctx, config = {}) {
 	const exam = createExam({ store, logger });
 
 	const { routes } = createRoutes({
-		store, index, pipeline, embedder, vision, settings, config, logger, webServer, token, previewer, exam, media, chunked, asr,
+		store, index, pipeline, embedder, vision, settings, config, logger, webServer, token, previewer, exam, media, chunked, asr, uploader, pending,
 	});
 	for (const route of routes) {
 		ctx.effect(() => webServer.register(route), `knowledge-base: ${route.path}`);
@@ -119,7 +120,9 @@ export function apply(ctx, config = {}) {
 	// ── 模型工具 ───────────────────────────────────────────────────────────
 	// 会话内上传：读本地文件 / 文本，走和面板上传一致的入库流程
 	const uploader = createLocalUploader({ store, pipeline, previewer, vision, config, logger });
-	const tools = createKnowledgeBaseTools({ store, index, pipeline, exam, uploader });
+	// 会话内上传需要用户确认时，登记在这里，等面板弹窗回传
+	const pending = createPendingDecisions({ logger });
+	const tools = createKnowledgeBaseTools({ store, index, pipeline, exam, uploader, pending });
 	if (typeof ctx.inject === 'function') {
 		ctx.inject(['tools'], (toolCtx) => {
 			for (const definition of tools) {

@@ -586,6 +586,47 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 			const dialog = current.dialog;
 			const [value, setValue] = React.useState('');
 			const inputRef = React.useRef(null);
+			// 「存入知识库」弹窗的选择状态
+			const [pick, setPick] = React.useState({ kbId: '', createNew: false, newName: '', folder: '', onConflict: 'rename' });
+			const [uploadBusy, setUploadBusy] = React.useState(false);
+
+			// 会话里发起上传时，工具会登记一个待确认任务；这里轮询到就弹窗
+			React.useEffect(() => {
+				let stop = false;
+				const tick = async () => {
+					if (stop) return;
+					try {
+						const data = await api('/pending');
+						const items = Array.isArray(data.items) ? data.items : [];
+						if (!items.length) {
+							if (state.dialog?.kind === 'upload') patch({ dialog: null });
+							return;
+						}
+						const active = state.dialog;
+						if (!active) {
+							patch({ dialog: { kind: 'upload', item: items[0] } });
+						} else if (active.kind === 'upload' && !items.some((row) => row.id === active.item?.id)) {
+							patch({ dialog: null });
+						}
+					} catch { /* 面板没连上就等下一轮 */ }
+				};
+				const timer = setInterval(tick, 2500);
+				tick();
+				return () => { stop = true; clearInterval(timer); };
+			}, []);
+
+			// 打开弹窗时给个合理默认：只有一个库就默认选它
+			React.useEffect(() => {
+				if (dialog?.kind !== 'upload') return;
+				const libs = dialog.item?.libraries || [];
+				setPick({
+					kbId: libs[0]?.id || '',
+					createNew: libs.length === 0,
+					newName: dialog.item?.missing || '',
+					folder: dialog.item?.folder || '',
+					onConflict: 'rename',
+				});
+			}, [dialog]);
 			React.useEffect(() => {
 				if (dialog?.kind === 'input') {
 					setValue(dialog.value || '');
@@ -617,7 +658,100 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 					if (event.key === 'Enter') submit();
 				},
 			},
-			h('div', { className: 'dsh-kb-modalTitle' }, dialog.title),
+			h('div', { className: 'dsh-kb-modalTitle' }, dialog.kind === 'upload' ? '存入知识库' : dialog.title),
+			dialog.kind === 'upload' ? (() => {
+				const item = dialog.item || {};
+				const libs = item.libraries || [];
+				const conflicts = item.conflicts || [];
+				const newName = String(pick.newName || '').trim();
+				const dupName = pick.createNew && libs.some((kb) => String(kb.name).trim() === newName);
+				const canSubmit = !uploadBusy && (pick.createNew ? newName.length > 0 && !dupName : Boolean(pick.kbId));
+				const doCancel = async () => {
+					if (uploadBusy) return;
+					setUploadBusy(true);
+					try { await api('/pending/cancel', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pendingId: item.id }) }); } catch { /* ignore */ }
+					patch({ dialog: null });
+					setUploadBusy(false);
+					notify('已取消，没有写入任何文件', 'info');
+				};
+				const doConfirm = async () => {
+					if (!canSubmit) return;
+					setUploadBusy(true);
+					try {
+						const body = pick.createNew
+							? { pendingId: item.id, kbName: newName, createKb: true, folder: pick.folder, onConflict: pick.onConflict }
+							: { pendingId: item.id, kbId: pick.kbId, folder: pick.folder, onConflict: pick.onConflict };
+						const result = await api('/pending/confirm', {
+							method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+						});
+						patch({ dialog: null });
+						notify(result.summary || (result.ok ? '已入库' : '没有入库'), result.ok ? 'ok' : 'bad', { autoHide: result.ok });
+						await loadState(state.kbId, true);
+					} catch (error) {
+						notify(`入库失败：${error.message || error}`, 'bad', { autoHide: false });
+					} finally {
+						setUploadBusy(false);
+					}
+				};
+				return h(React.Fragment, null,
+					h('p', { className: 'dsh-kb-hint' }, item.summary || ''),
+					(item.files?.length || item.hasContent)
+						? h('div', { className: 'dsh-kb-fileList' },
+							(item.files || []).map((file) => h('div', { key: file.source, className: 'dsh-kb-fileRow' }, file.name)),
+							item.hasContent ? h('div', { className: 'dsh-kb-fileRow' }, item.contentName || '对话里生成的内容') : null)
+						: null,
+					h('div', { className: 'dsh-kb-pickLabel' }, '放到哪个知识库'),
+					h('div', { className: 'dsh-kb-pickList' },
+						libs.map((kb) => h('label', { key: kb.id, className: cx('dsh-kb-pickItem', !pick.createNew && pick.kbId === kb.id && 'dsh-kb-pickItem--on') },
+							h('input', {
+								type: 'radio', name: 'kb-pick', checked: !pick.createNew && pick.kbId === kb.id,
+								onChange: () => setPick({ ...pick, createNew: false, kbId: kb.id }),
+							}),
+							h('span', null, kb.name),
+							h('span', { className: 'dsh-kb-pickMeta' }, `${kb.docs} 篇`))),
+						h('label', { className: cx('dsh-kb-pickItem', pick.createNew && 'dsh-kb-pickItem--on') },
+							h('input', {
+								type: 'radio', name: 'kb-pick', checked: pick.createNew,
+								onChange: () => setPick({ ...pick, createNew: true }),
+							}),
+							h('span', null, libs.length ? '新建一个知识库' : '新建知识库'),
+							h('span', { className: 'dsh-kb-pickMeta' }, '名字不能重复'))),
+					pick.createNew
+						? h('input', {
+							className: 'dsh-kb-modalInput',
+							placeholder: '新知识库的名字',
+							value: pick.newName,
+							onChange: (event) => setPick({ ...pick, newName: event.target.value }),
+						})
+						: null,
+					pick.createNew && dupName
+						? h('p', { className: 'dsh-kb-banner dsh-kb-banner--bad' }, `已经有叫「${newName}」的知识库了，换个名字，或直接选它`)
+						: null,
+					h('div', { className: 'dsh-kb-pickLabel' }, '文件夹（可选）'),
+					h('input', {
+						className: 'dsh-kb-modalInput',
+						placeholder: '如 2026/周报，不存在会自动建',
+						value: pick.folder,
+						onChange: (event) => setPick({ ...pick, folder: event.target.value }),
+					}),
+					conflicts.length
+						? h(React.Fragment, null,
+							h('div', { className: 'dsh-kb-pickLabel' }, `目标位置已有同名文件：${conflicts.map((item2) => item2.name).join('、')}`),
+							h('div', { className: 'dsh-kb-checks' },
+								['rename', 'replace', 'skip'].map((mode) => h('label', { key: mode, className: 'dsh-kb-check' },
+									h('input', {
+										type: 'radio', name: 'conflict-mode', checked: pick.onConflict === mode,
+										onChange: () => setPick({ ...pick, onConflict: mode }),
+									}),
+									mode === 'rename' ? '改名保留两份' : mode === 'replace' ? '覆盖旧文件' : '跳过'))))
+						: null,
+					h('div', { className: 'dsh-kb-modalActions' },
+						h('button', { type: 'button', className: 'dsh-kb-btn', onClick: doCancel, disabled: uploadBusy }, '取消'),
+						h('button', {
+							type: 'button', className: 'dsh-kb-btn dsh-kb-btn--primary',
+							onClick: doConfirm, disabled: !canSubmit,
+						}, uploadBusy ? '入库中…' : '确认入库')));
+			})() : null,
 			dialog.kind === 'input'
 				? h('input', {
 					ref: inputRef,
@@ -656,7 +790,7 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 						];
 					})())
 				: null,
-			h('div', { className: 'dsh-kb-modalActions' },
+			dialog.kind === 'upload' ? null : h('div', { className: 'dsh-kb-modalActions' },
 				h('button', { type: 'button', className: 'dsh-kb-btn', onClick: close }, '取消'),
 				dialog.kind === 'move'
 					? null
@@ -3265,6 +3399,13 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 			'.dsh-kb-uploadPct{flex:none;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary);}',
 			'.dsh-kb-menuSep{height:1px;margin:5px 8px;background:var(--dsw-alias-border-light);opacity:.7;}',
 			'.dsh-kb-hint--warn{color:var(--dsw-alias-label-warning,#d9a441);}',
+			'.dsh-kb-fileList{max-height:150px;overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:6px 10px;margin:6px 0 10px;background:var(--dsw-alias-bg-layer-1);}',
+			'.dsh-kb-fileRow{font-size:12.5px;line-height:1.9;color:var(--dsw-alias-label-secondary);word-break:break-all;}',
+			'.dsh-kb-pickLabel{margin:10px 0 4px;font-size:12.5px;color:var(--dsw-alias-label-secondary);}',
+			'.dsh-kb-pickList{display:flex;flex-direction:column;gap:4px;max-height:160px;overflow:auto;}',
+			'.dsh-kb-pickItem{display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;cursor:pointer;font-size:13px;}',
+			'.dsh-kb-pickItem--on{border-color:var(--dsw-alias-label-brand,#4f7cff);background:color-mix(in srgb, var(--dsw-alias-label-brand,#4f7cff) 10%, transparent);}',
+			'.dsh-kb-pickMeta{margin-left:auto;font-size:12px;color:var(--dsw-alias-label-secondary);}',
 			'.dsh-kb-titleRow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:2px;}',
 			'.dsh-kb-titleRow h4{margin:0;}',
 			'.dsh-kb-pill{flex:none;font-size:11.5px;line-height:1;padding:4px 9px;border-radius:999px;background:color-mix(in srgb, var(--dsw-alias-border-light) 55%, transparent);color:var(--dsw-alias-label-secondary);}',

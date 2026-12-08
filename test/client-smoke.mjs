@@ -616,6 +616,43 @@ console.log('\n[9] 对练面板');
 		internals.patch({ bigView: false, doc: null, docText: '' });
 	}
 
+	console.log('\n[9.11] 存入知识库弹窗');
+	{
+		internals.patch({
+			dialog: {
+				kind: 'upload',
+				item: {
+					id: 'p_test0001',
+					needsDecision: 'pickLibrary',
+					summary: '放进哪个知识库？',
+					files: [{ source: 'C:/out/报价单.xlsx', name: '报价单.xlsx' }],
+					libraries: [
+						{ id: 'k1', name: '我的资料', docs: 12 },
+						{ id: 'k2', name: '项目库', docs: 3 },
+					],
+					conflicts: [{ name: '周报.docx', nodeId: 'd_x', path: '/周报.docx' }],
+					hasContent: false,
+				},
+			},
+		});
+		const modal = renderPage();
+		check('弹窗渲染出来了', modal.some((node) => String(node.props?.className || '').includes('dsh-kb-mask')));
+		check('标题是「存入知识库」', modal.some((node) => String(node.props?.children || '') === '存入知识库'));
+		check('列了文件名', modal.some((node) => String(node.props?.children || '') === '报价单.xlsx'));
+		check('列出两个候选库', modal.some((node) => String(node.props?.children || '') === '我的资料')
+			&& modal.some((node) => String(node.props?.children || '') === '项目库'));
+		check('有「新建一个知识库」选项', modal.some((node) => String(node.props?.children || '').includes('新建一个知识库')));
+		const flatText = modal.map((node) => (Array.isArray(node.props?.children)
+			? node.props.children.filter((kid) => typeof kid === 'string').join('')
+			: String(node.props?.children || ''))).join(' ');
+		check('同名文件给了三选一', /改名保留两份/.test(flatText) && /覆盖旧文件/.test(flatText) && /跳过/.test(flatText), flatText.slice(0, 160));
+		const confirmBtn = modal.find((node) => node.type === 'button' && String(node.props?.children || '') === '确认入库');
+		check('有确认按钮', Boolean(confirmBtn));
+		const cancelBtn = modal.find((node) => node.type === 'button' && String(node.props?.children || '') === '取消');
+		check('有取消按钮', Boolean(cancelBtn));
+		internals.patch({ dialog: null });
+	}
+
 	console.log('\n[9.10] 处理完成提示');
 	{
 		const busy = (id, status, extra = {}) => ({

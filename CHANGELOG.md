@@ -12,7 +12,9 @@
   - **不确定放哪个库就先问**：不带目标返回候选库清单或「还没有知识库」，不自己猜、不自己建库；建库需 `createKb: true` 且库名不能重复
   - **同名文件也要先问**：返回 `needsDecision: "nameConflict"`，用户选「覆盖 / 改名 / 跳过」后带 `onConflict` 重调
   - 单文件失败（不存在 / 是文件夹 / 类型不支持 / 超上限）只记 `skipped`，不影响同批其它文件
-  - 新增 `lib/uploader.mjs` 与 `test/upload-tool.mjs`（10 组用例）
+  - **入库前弹窗确认**：需要选库 / 新建库 / 处理重名时，面板弹出确认窗（文件清单、候选库、新建输入框、文件夹、重名三选一）；工具最多等 120 秒，用户点完直接把结果带回对话
+  - 新增 `lib/uploader.mjs`、`lib/pending.mjs`、`/pending`、`/pending/confirm`、`/pending/cancel`
+  - 新增 `test/upload-tool.mjs`（10 组用例）与 `test/pending.mjs`（6 组，含路由集成）
 
 ## [0.5.0] - 2026-12-08
 
