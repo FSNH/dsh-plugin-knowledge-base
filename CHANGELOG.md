@@ -16,6 +16,9 @@
   - 新增 `lib/uploader.mjs`、`lib/pending.mjs`、`/pending`、`/pending/confirm`、`/pending/cancel`
   - 新增 `test/upload-tool.mjs`（10 组用例）与 `test/pending.mjs`（6 组，含路由集成）
 
+### 修复
+- **面板所有请求 404、知识库显示为空**：`apply()` 里 `uploader` / `pending` 声明在 `createRoutes` 之后，引用触发 TDZ，整个插件没注册任何路由。已调整声明顺序，并补 `test/plugin-apply.mjs` 用假 ctx 真跑一遍 `apply()` 防回归
+
 ## [0.5.0] - 2026-12-08
 
 ### 新增
