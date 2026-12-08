@@ -110,6 +110,10 @@ export function apply(ctx, config = {}) {
 	// 所以这里不注入 llm，也不调模型。
 	const exam = createExam({ store, logger });
 
+	// 会话内上传需要用户确认时，登记在这里，等面板弹窗回传
+	const pending = createPendingDecisions({ logger });
+	const uploader = createLocalUploader({ store, pipeline, previewer, vision, config, logger });
+
 	const { routes } = createRoutes({
 		store, index, pipeline, embedder, vision, settings, config, logger, webServer, token, previewer, exam, media, chunked, asr, uploader, pending,
 	});
@@ -118,10 +122,6 @@ export function apply(ctx, config = {}) {
 	}
 
 	// ── 模型工具 ───────────────────────────────────────────────────────────
-	// 会话内上传：读本地文件 / 文本，走和面板上传一致的入库流程
-	const uploader = createLocalUploader({ store, pipeline, previewer, vision, config, logger });
-	// 会话内上传需要用户确认时，登记在这里，等面板弹窗回传
-	const pending = createPendingDecisions({ logger });
 	const tools = createKnowledgeBaseTools({ store, index, pipeline, exam, uploader, pending });
 	if (typeof ctx.inject === 'function') {
 		ctx.inject(['tools'], (toolCtx) => {
