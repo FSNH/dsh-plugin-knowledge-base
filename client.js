@@ -2703,7 +2703,7 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 						hasKey: Boolean(data.embedding?.hasKey || data.vision?.hasKey),
 						keyTail: data.embedding?.keyTail || data.vision?.keyTail || '',
 					});
-					setConnNotice('已保存：向量检索和图片理解都会用这个连接');
+					setConnNotice('已保存：向量检索和图片理解都会用这份配置');
 					await loadState(state.kbId, true);
 				} catch (error) {
 					setConnNotice(`保存失败：${error.message || error}`);
@@ -2838,7 +2838,7 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 				{ id: 'path', label: '存放目录' },
 				{ id: 'index', label: '索引状态' },
 				{ group: '模型' },
-				{ id: 'connection', label: '连接', dot: dotOf(Boolean(connForm?.hasKey || connForm?.apiKey), Boolean(connForm?.hasKey || connForm?.apiKey)) },
+				{ id: 'connection', label: '模型配置', dot: dotOf(Boolean(connForm?.hasKey || connForm?.apiKey), Boolean(connForm?.hasKey || connForm?.apiKey)) },
 				{ id: 'embedding', label: '向量检索', dot: dotOf(Boolean(form?.enabled && embeddingCaps?.enabled), Boolean(form?.hasKey || form?.apiKey)) },
 				{ id: 'vision', label: '图片理解', dot: dotOf(Boolean(visionForm?.enabled && visionCaps?.enabled), Boolean(visionForm?.hasKey || visionForm?.apiKey)) },
 				{ id: 'asr', label: '语音转写', dot: dotOf(Boolean(asrForm?.enabled && asrCaps?.usable), Boolean(asrForm?.hasKey || asrForm?.apiKey)) },
@@ -2884,7 +2884,7 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 					checked: formValue.useShared !== false,
 					onChange: (event) => setter({ ...formValue, useShared: event.target.checked }),
 				}),
-				'沿用「连接」里的接口地址和 Key');
+				'沿用「模型配置」里的地址和 Key');
 
 			// ── 各页内容 ───────────────────────────────────────────────────
 			const panePath = h('section', { className: 'dsh-kb-card' },
@@ -2944,9 +2944,9 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 					}, '清理预览缓存')));
 
 			const paneConnection = h('section', { className: 'dsh-kb-card' },
-				h('h4', null, '连接（模型服务的地址与 Key）'),
+				h('h4', null, '模型配置（地址与 Key）'),
 				h('p', { className: 'dsh-kb-hint' },
-					'这里填一次，下面的向量检索和图片理解可以「沿用」。语音转写常是另一家服务，单独在它那页配置。'),
+					'填一次，下面的向量检索和图片理解可以沿用。语音转写常是另一家服务，在它那页单独配。'),
 				connForm
 					? h('div', { className: 'dsh-kb-form' },
 						field('类型', presetSelect(connForm, setConnForm, 'embedding'),
@@ -3109,7 +3109,7 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 									checked: Boolean(asrForm.useShared),
 									onChange: (event) => setAsrForm({ ...asrForm, useShared: event.target.checked }),
 								}),
-								'沿用连接'),
+								'沿用模型配置'),
 							field('类型', h('select', {
 								className: 'dsh-kb-select',
 								value: asrForm.preset || 'qwen',
@@ -3148,7 +3148,7 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 									onChange: (event) => setAsrForm({ ...asrForm, apiKey: event.target.value }),
 								})),
 							asrForm.useShared
-								? h('p', { className: 'dsh-kb-hint' }, `地址和 Key 沿用「连接」：${connForm?.baseUrl || '未配置'}`)
+								? h('p', { className: 'dsh-kb-hint' }, `地址和 Key 沿用「模型配置」：${connForm?.baseUrl || '未配置'}`)
 								: null,
 							modelActions({
 								save: saveAsr, saving: asrSaving, test: testAsr, testing: asrProbing,

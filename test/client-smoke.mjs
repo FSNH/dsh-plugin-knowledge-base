@@ -393,7 +393,7 @@ check('设置面板渲染出来', pane.some((node) => String(node.props?.classNa
 	const navLabels = pane.filter((node) => String(node.props?.className || '').includes('dsh-kb-navItem'))
 		.map((node) => [].concat(node.props.children).filter((kid) => typeof kid === 'string').join(''));
 	check('左栏有 6 个分区', navLabels.length === 6, JSON.stringify(navLabels));
-	check('左栏含模型四项', ['连接', '向量检索', '图片理解', '语音转写'].every((label) => navLabels.includes(label)), JSON.stringify(navLabels));
+	check('左栏含模型四项', ['模型配置', '向量检索', '图片理解', '语音转写'].every((label) => navLabels.includes(label)), JSON.stringify(navLabels));
 	check('默认停在存放目录', pane.some((node) => String(node.props?.className || '').includes('dsh-kb-code')));
 
 	// 切到「图片理解」应显示对应表单
