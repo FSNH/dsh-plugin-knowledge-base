@@ -3,6 +3,16 @@
 本文件记录每个版本改了什么。日期为发布日期（本地时区）。
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [未发布]
+
+### 新增
+- **首次打开知识库时的「配置千问 API Key」引导弹窗**
+  - 一个 Key 都没有时自动弹出：说明可解锁的三项（向量检索 / 图片理解 / 语音转写），一个输入框粘贴 Key，附「去阿里云百炼获取 API Key ↗」外链
+  - 「保存并启用」：先用这把 Key 探活 embeddings，通过后**三项全开**（embedding 写 `text-embedding-v4`，vision 写 `qwen3-vl-plus` 并沿用连接，asr 用 `qwen3-asr-flash` 沿用同一把 Key）；没通过不保存，红字提示
+  - 「稍后再说」（含 Esc / 点遮罩）：记进 `settings.json` 的 `onboarding.qwenKeyPrompt = "later"`，**以后不再自动弹**；库里有任何 Key 时也不再弹
+  - 新增 `POST /api/kb/v1/onboarding/qwen`（`{ apiKey }` 或 `{ dismiss: true }`），`/state` 增加 `onboarding.showQwenKeyPrompt`
+  - 新增 `test/onboarding.mjs`（5 组）与 client-smoke 的弹窗渲染用例
+
 ## [0.5.1] - 2026-12-08
 
 ### 新增

@@ -616,6 +616,26 @@ console.log('\n[9] 对练面板');
 		internals.patch({ bigView: false, doc: null, docText: '' });
 	}
 
+	console.log('\n[9.12] 首次引导：配置千问 API Key');
+	{
+		internals.patch({ dialog: { kind: 'onboarding' } });
+		const modal = renderPage();
+		check('引导弹窗渲染出来了', modal.some((node) => String(node.props?.className || '').includes('dsh-kb-mask')));
+		check('标题是「配置千问 API Key」', modal.some((node) => String(node.props?.children || '') === '配置千问 API Key'));
+		const flat = modal.map((node) => (Array.isArray(node.props?.children)
+			? node.props.children.filter((kid) => typeof kid === 'string').join('')
+			: String(node.props?.children || ''))).join(' ');
+		check('列出三项解锁能力', /向量检索/.test(flat) && /图片理解/.test(flat) && /语音转写/.test(flat), flat.slice(0, 120));
+		check('有获取 API Key 的外链', modal.some((node) => node.type === 'a'
+			&& String(node.props?.href || '').includes('bailian.console.aliyun.com')));
+		check('有「稍后再说」', modal.some((node) => node.type === 'button' && String(node.props?.children || '') === '稍后再说'));
+		const save = modal.find((node) => node.type === 'button' && String(node.props?.children || '') === '保存并启用');
+		check('有「保存并启用」按钮', Boolean(save));
+		check('没填 Key 时保存按钮是禁用的', save?.props?.disabled === true);
+		check('提到 Key 只存在本机', /只保存在这台电脑/.test(flat), flat.slice(0, 160));
+		internals.patch({ dialog: null });
+	}
+
 	console.log('\n[9.11] 存入知识库弹窗');
 	{
 		internals.patch({

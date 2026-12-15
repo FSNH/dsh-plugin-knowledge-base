@@ -312,6 +312,7 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 			return `处理完成：${list.length} 个文件${subbed ? `（其中 ${subbed} 个生成了字幕）` : ''}`;
 		}
 
+		let onboardingPrompted = false;
 		let pollTimer = null;
 		let pollCount = 0;
 		function schedulePoll() {
@@ -354,6 +355,11 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 					notify(reason, 'bad', { autoHide: false });
 				}
 				if (state.nodes.some((node) => BUSY_STATUSES.includes(node.status))) schedulePoll();
+				// 首次引导：一个 Key 都没有、用户也没说过「稍后」→ 弹一次；之后由服务端的 onboarding 标记保证不再弹
+				if (data.onboarding && data.onboarding.showQwenKeyPrompt && !state.dialog && !onboardingPrompted) {
+					onboardingPrompted = true;
+					patch({ dialog: { kind: 'onboarding' } });
+				}
 				return data;
 			} catch (error) {
 				patch({ loading: false, error: error.message || '加载失败' });
@@ -589,6 +595,10 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 			// 「存入知识库」弹窗的选择状态
 			const [pick, setPick] = React.useState({ kbId: '', createNew: false, newName: '', folder: '', onConflict: 'rename' });
 			const [uploadBusy, setUploadBusy] = React.useState(false);
+			// 首次引导「配置千问 API Key」
+			const [obKey, setObKey] = React.useState('');
+			const [obBusy, setObBusy] = React.useState(false);
+			const [obError, setObError] = React.useState('');
 
 			// 会话里发起上传时，工具会登记一个待确认任务；这里轮询到就弹窗
 			React.useEffect(() => {
@@ -644,6 +654,39 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 			}, [dialog]);
 			if (!dialog) return null;
 			const close = () => patch({ dialog: null });
+			const dismissOnboarding = async () => {
+				try {
+					await api('/onboarding/qwen', {
+						method: 'POST', headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({ dismiss: true }),
+					});
+				} catch { /* 记不上也不拦着关窗 */ }
+				patch({ dialog: null });
+			};
+			const saveOnboardingKey = async () => {
+				if (obBusy || !obKey.trim()) return;
+				setObBusy(true);
+				setObError('');
+				try {
+					const result = await api('/onboarding/qwen', {
+						method: 'POST', headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({ apiKey: obKey.trim() }),
+					});
+					if (!result || result.ok !== true) {
+						setObError((result && result.error) || '这个 Key 没通过验证');
+						setObBusy(false);
+						return;
+					}
+					setObBusy(false);
+					setObKey('');
+					patch({ dialog: null });
+					notify('已配置：向量检索、图片理解、语音转写已启用', 'ok');
+					await loadState(state.kbId, true);
+				} catch (error) {
+					setObError(`保存失败：${error.message || error}`);
+					setObBusy(false);
+				}
+			};
 			const submit = () => {
 				const currentDialog = state.dialog;
 				if (!currentDialog) return;
@@ -653,7 +696,7 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 			};
 			return h('div', {
 				className: 'dsh-kb-mask',
-				onMouseDown: (event) => { if (event.target === event.currentTarget) close(); },
+				onMouseDown: (event) => { if (event.target === event.currentTarget) { if (dialog.kind === 'onboarding') dismissOnboarding(); else close(); } },
 			},
 			h('div', {
 				className: 'dsh-kb-modal',
@@ -661,11 +704,44 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 				'aria-modal': 'true',
 				'aria-label': dialog.title,
 				onKeyDown: (event) => {
-					if (event.key === 'Escape') close();
+					if (event.key === 'Escape') { if (dialog.kind === 'onboarding') dismissOnboarding(); else close(); }
 					if (event.key === 'Enter') submit();
 				},
 			},
-			h('div', { className: 'dsh-kb-modalTitle' }, dialog.kind === 'upload' ? '存入知识库' : dialog.title),
+			h('div', { className: 'dsh-kb-modalTitle' },
+				dialog.kind === 'upload' ? '存入知识库'
+					: dialog.kind === 'onboarding' ? '配置千问 API Key'
+						: dialog.title),
+			dialog.kind === 'onboarding' ? h(React.Fragment, null,
+				h('p', { className: 'dsh-kb-hint' }, '填一个阿里云百炼的 API Key，就能解锁：'),
+				h('ul', { className: 'dsh-kb-obList' },
+					h('li', null, '向量检索 · 意思相近也能搜到'),
+					h('li', null, '图片理解 · 图片里的内容也能搜'),
+					h('li', null, '语音转写 · 视频音频自动出字幕')),
+				h('label', { className: 'dsh-kb-field' },
+					h('span', { className: 'dsh-kb-label' }, 'API Key'),
+					h('input', {
+						type: 'password',
+						className: 'dsh-kb-modalInput',
+						placeholder: 'sk-…',
+						value: obKey,
+						onChange: (event) => setObKey(event.target.value),
+					})),
+				h('a', {
+					className: 'dsh-kb-obLink',
+					href: 'https://bailian.console.aliyun.com/',
+					target: '_blank',
+					rel: 'noopener noreferrer',
+				}, '去阿里云百炼获取 API Key ↗'),
+				h('p', { className: 'dsh-kb-hint' },
+					'Key 只保存在这台电脑上（~/.dsh/kb/settings.json）；开启语音转写后，音频会发给阿里云。'),
+				obError ? h('p', { className: 'dsh-kb-banner dsh-kb-banner--bad', role: 'alert' }, obError) : null,
+				h('div', { className: 'dsh-kb-modalActions' },
+					h('button', { type: 'button', className: 'dsh-kb-btn', onClick: dismissOnboarding, disabled: obBusy }, '稍后再说'),
+					h('button', {
+						type: 'button', className: 'dsh-kb-btn dsh-kb-btn--primary',
+						onClick: saveOnboardingKey, disabled: obBusy || !obKey.trim(),
+					}, obBusy ? '验证中…' : '保存并启用'))) : null,
 			dialog.kind === 'upload' ? (() => {
 				const item = dialog.item || {};
 				const libs = item.libraries || [];
@@ -797,7 +873,7 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 						];
 					})())
 				: null,
-			dialog.kind === 'upload' ? null : h('div', { className: 'dsh-kb-modalActions' },
+			(dialog.kind === 'upload' || dialog.kind === 'onboarding') ? null : h('div', { className: 'dsh-kb-modalActions' },
 				h('button', { type: 'button', className: 'dsh-kb-btn', onClick: close }, '取消'),
 				dialog.kind === 'move'
 					? null
@@ -3411,6 +3487,9 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 			'.dsh-kb-pickLabel{margin:10px 0 4px;font-size:12.5px;color:var(--dsw-alias-label-secondary);}',
 			'.dsh-kb-pickList{display:flex;flex-direction:column;gap:4px;max-height:160px;overflow:auto;}',
 			'.dsh-kb-pickItem{display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;cursor:pointer;font-size:13px;}',
+			'.dsh-kb-obList{margin:2px 0 4px;padding-left:18px;font-size:12.5px;line-height:1.9;color:var(--dsw-alias-label-secondary);}',
+			'.dsh-kb-obLink{display:inline-block;margin:8px 0 4px;font-size:12.5px;color:var(--dsw-alias-label-brand,#4f7cff);text-decoration:none;}',
+			'.dsh-kb-obLink:hover{text-decoration:underline;}',
 			'.dsh-kb-pickItem--on{border-color:var(--dsw-alias-label-brand,#4f7cff);background:color-mix(in srgb, var(--dsw-alias-label-brand,#4f7cff) 10%, transparent);}',
 			'.dsh-kb-pickMeta{margin-left:auto;font-size:12px;color:var(--dsw-alias-label-secondary);}',
 			'.dsh-kb-titleRow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:2px;}',
