@@ -590,6 +590,37 @@ console.log('\n[9] 对练面板');
 		check('单元格没被吃掉', flat.some((node) => node.type === 'td' && String(node.props?.children) === '2026-11-02'));
 	}
 
+	console.log('\n[9.6b] Markdown 图片');
+	{
+		const md = [
+			'正文 ![行内小图](https://example.com/inline.png) 继续',
+			'',
+			'![只读任务的五个步骤](https://files.example.com/a.png)',
+			'',
+			'![相对路径图](./local.png)',
+		].join('\n');
+		const nodes = internals.renderMarkdown(md, '');
+		const all = [];
+		const visit = (list) => {
+			for (const node of list || []) {
+				if (!node || typeof node !== 'object') continue;
+				all.push(node);
+				const kids = node.props && node.props.children;
+				visit((Array.isArray(kids) ? kids : [kids]).filter((kid) => kid && typeof kid === 'object'));
+			}
+		};
+		visit(nodes);
+		const imgs = all.filter((node) => node.type === 'img');
+		check('图片渲染成 img（不是 !alt 文字）', imgs.length === 2, String(imgs.length));
+		check('图片 src 正确', imgs.some((node) => node.props.src === 'https://files.example.com/a.png'));
+		check('行内图片也认', imgs.some((node) => node.props.src === 'https://example.com/inline.png'));
+		check('图片带 alt', imgs.some((node) => node.props.alt === '只读任务的五个步骤'));
+		check('图片不泄露 referrer', imgs.every((node) => node.props.referrerPolicy === 'no-referrer'));
+		check('相对路径不渲染成 img（降级文字）', !imgs.some((node) => String(node.props.src).includes('local.png')));
+		const text = JSON.stringify(nodes);
+		check('不再出现字面的 ![…](…)', !/!\[[^\]]*\]\(/.test(text));
+	}
+
 	console.log('\n[9.7] 大屏：文本类文档按 Markdown 展示');
 	{
 		internals.patch({

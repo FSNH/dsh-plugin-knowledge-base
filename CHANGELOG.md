@@ -3,6 +3,11 @@
 本文件记录每个版本改了什么。日期为发布日期（本地时区）。
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [未发布]
+
+### 修复
+- **Markdown 里的图片渲染不出来**：`![说明](url)` 被当成普通链接，前面还多出一个字面的 `!`（公众号知识库那篇 6 张配图就是这样）。现在 `renderMarkdown` 支持图片：单独一行的 `![alt](url)` 渲染成 `figure > img`（懒加载、`referrerPolicy: no-referrer`），正文里的行内图片同样识别；只接受 `http(s)://` 与 `data:image/`，相对路径等降级成文字，不会出现坏图
+
 ## [0.5.2] - 2026-12-15
 
 ### 新增

@@ -1072,7 +1072,17 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 			};
 
 			// 行内格式：粗体 / 斜体 / 行内代码 / 链接；命中搜索词的片段套 <mark>
-			const INLINE = /(\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|\*[^*\n]+\*|_[^_\n]+_|\[[^\]\n]+\]\([^)\s]+\))/g;
+			const INLINE = /(!\[[^\]\n]*\]\([^)\s]+\)|\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|\*[^*\n]+\*|_[^_\n]+_|\[[^\]\n]+\]\([^)\s]+\))/g;
+			// 图片只认 http(s) 与 data:image；其它（相对路径、file:// 等）降级成文字，免得渲染出一个坏图
+			const imageNode = (alt, src, key) => {
+				if (!/^(https?:\/\/|data:image\/)/i.test(String(src || ''))) {
+					return h('span', { key, className: 'dsh-kb-imgFallback' }, `[图片：${alt || src || ''}]`);
+				}
+				return h('img', {
+					key, className: 'dsh-kb-mdImg', src: String(src), alt: String(alt || ''),
+					loading: 'lazy', referrerPolicy: 'no-referrer',
+				});
+			};
 			const inline = (value) => {
 				const source = String(value ?? '');
 				if (!/(\*\*|__|`|\]\()/.test(source)) return decorate(source);
@@ -1083,6 +1093,8 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 					if (matched) return h('strong', { key: index }, decorate(matched[1]));
 					matched = /^`([^`]+)`$/.exec(part);
 					if (matched) return h('code', { key: index, className: 'dsh-kb-inlineCode' }, matched[1]);
+					matched = /^!\[([^\]]*)\]\(([^)\s]+)\)$/.exec(part);
+					if (matched) return imageNode(matched[1], matched[2], index);
 					matched = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(part);
 					if (matched) {
 						return h('a', {
@@ -1116,6 +1128,15 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 						code.push(lines[index]);
 					}
 					out.push(h('pre', { key: out.length, className: 'dsh-kb-code' }, code.join('\n')));
+					continue;
+				}
+
+				// 图片：单独一行的 ![alt](url)
+				const imageLine = /^!\[([^\]]*)\]\(([^)\s]+)\)$/.exec(trimmed);
+				if (imageLine) {
+					flush();
+					out.push(h('figure', { key: out.length, className: 'dsh-kb-mdFigure' },
+						imageNode(imageLine[1], imageLine[2], 'img')));
 					continue;
 				}
 
@@ -3487,6 +3508,9 @@ const TEXT_DOC_EXT = ['md', 'markdown', 'txt', 'text', 'log', 'json', 'yaml', 'y
 			'.dsh-kb-pickLabel{margin:10px 0 4px;font-size:12.5px;color:var(--dsw-alias-label-secondary);}',
 			'.dsh-kb-pickList{display:flex;flex-direction:column;gap:4px;max-height:160px;overflow:auto;}',
 			'.dsh-kb-pickItem{display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;cursor:pointer;font-size:13px;}',
+			'.dsh-kb-mdFigure{margin:10px 0;}',
+			'.dsh-kb-mdImg{display:block;max-width:100%;height:auto;border-radius:8px;}',
+			'.dsh-kb-imgFallback{color:var(--dsw-alias-label-secondary);font-size:12.5px;}',
 			'.dsh-kb-obList{margin:2px 0 4px;padding-left:18px;font-size:12.5px;line-height:1.9;color:var(--dsw-alias-label-secondary);}',
 			'.dsh-kb-obLink{display:inline-block;margin:8px 0 4px;font-size:12.5px;color:var(--dsw-alias-label-brand,#4f7cff);text-decoration:none;}',
 			'.dsh-kb-obLink:hover{text-decoration:underline;}',
