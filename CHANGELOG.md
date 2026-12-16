@@ -3,7 +3,7 @@
 本文件记录每个版本改了什么。日期为发布日期（本地时区）。
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [未发布]
+## [0.5.3] - 2026-12-16
 
 ### 修复
 - **Markdown 渲染换成 marked**（v16.4.2，MIT，vendored 在 `client.js` 顶部，不引打包器）
