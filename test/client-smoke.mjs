@@ -621,6 +621,54 @@ console.log('\n[9] 对练面板');
 		check('不再出现字面的 ![…](…)', !/!\[[^\]]*\]\(/.test(text));
 	}
 
+	console.log('\n[9.6c] Markdown：marked 的 GFM 能力');
+	{
+		const md = [
+			'- 一级',
+			'  - 嵌套',
+			'    - 再嵌套',
+			'- 同级',
+			'',
+			'~~删掉~~ 和 `code` 和 [链接](https://example.com)',
+			'',
+			'- [x] 已做',
+			'- [ ] 未做',
+			'',
+			'```js',
+			'const a = 1;',
+			'```',
+			'',
+			'| 左 | 右 |',
+			'|:---|----:|',
+			'| 甲 | **乙** |',
+		].join('\n');
+		const nodes = internals.renderMarkdown(md, '');
+		const all = [];
+		const visit = (list) => {
+			for (const node of list || []) {
+				if (!node || typeof node !== 'object') continue;
+				all.push(node);
+				const kids = node.props && node.props.children;
+				visit((Array.isArray(kids) ? kids : [kids]).filter((kid) => kid && typeof kid === 'object'));
+			}
+		};
+		visit(nodes);
+		const hasNestedList = all.some((node) => node.type === 'ul'
+			&& (node.props?.children || []).some((kid) => kid?.type === 'li'
+				&& (Array.isArray(kid.props?.children) ? kid.props.children : []).some((c) => c && c.type === 'ul')));
+		check('嵌套列表渲染成 li 里的 ul', hasNestedList);
+		check('~~删除线~~ 渲染成 del', all.some((node) => node.type === 'del'));
+		check('任务列表渲染出勾选框', all.some((node) => String(node.props?.className || '').includes('dsh-kb-taskMark')));
+		check('代码块带语言标记', all.some((node) => String(node.props?.className || '').includes('dsh-kb-codeLang') && String(node.props?.children) === 'js'));
+		check('代码块内容保留', all.some((node) => node.type === 'pre' && String(node.props?.children || '').includes('const a = 1')));
+		const ths = all.filter((node) => node.type === 'th');
+		check('表头左对齐', ths.some((node) => node.props?.style?.textAlign === 'left'));
+		check('表头右对齐', ths.some((node) => node.props?.style?.textAlign === 'right'));
+		check('行内代码渲染成 code', all.some((node) => node.type === 'code' && String(node.props?.children) === 'code'));
+		check('链接渲染成 a', all.some((node) => node.type === 'a' && node.props?.href === 'https://example.com'));
+		check('没有字面的 markdown 标记', !JSON.stringify(nodes).includes('~~') && !JSON.stringify(nodes).includes('**'));
+	}
+
 	console.log('\n[9.7] 大屏：文本类文档按 Markdown 展示');
 	{
 		internals.patch({

@@ -18,7 +18,8 @@
 		"lib",
 		"locale",
 		"CHANGELOG.md",
-		"icon.svg"
+		"icon.svg",
+		"THIRD-PARTY-NOTICES.md"
 	],
 	"keywords": [
 		"deepseek-harness",

@@ -6,6 +6,11 @@
 ## [未发布]
 
 ### 修复
+- **Markdown 渲染换成 marked**（v16.4.2，MIT，vendored 在 `client.js` 顶部，不引打包器）
+  - `renderMarkdown` 改用 `marked.lexer()` 的 token 树 → React 节点（不拼 HTML、不 `dangerouslySetInnerHTML`）
+  - 新增支持：嵌套列表、删除线 `~~x~~`、任务列表 `- [x]`、代码块语言标记、表格对齐、转义字符
+  - 搜索高亮（`<mark>`）仍在 text token 上完成；`〔第 N 页〕` 分页标记保留
+  - 新增 `THIRD-PARTY-NOTICES.md`
 - **Markdown 里的图片渲染不出来**：`![说明](url)` 被当成普通链接，前面还多出一个字面的 `!`（公众号知识库那篇 6 张配图就是这样）。现在 `renderMarkdown` 支持图片：单独一行的 `![alt](url)` 渲染成 `figure > img`（懒加载、`referrerPolicy: no-referrer`），正文里的行内图片同样识别；只接受 `http(s)://` 与 `data:image/`，相对路径等降级成文字，不会出现坏图
 
 ## [0.5.2] - 2026-12-15
