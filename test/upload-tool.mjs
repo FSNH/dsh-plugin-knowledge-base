@@ -12,6 +12,7 @@ import { openStore } from '../lib/store.mjs';
 import { createEmbedder, createIndex } from '../lib/index.mjs';
 import { createPipeline } from '../lib/pipeline.mjs';
 import { createLocalUploader } from '../lib/uploader.mjs';
+import { createKnowledgeBaseTools } from '../lib/tools.mjs';
 
 const failures = [];
 function check(name, condition, detail = '') {
@@ -42,6 +43,16 @@ const uploader = createLocalUploader({
 	config: { maxFileBytes: 64 * 1024, maxVideoBytes: 1024 * 1024, maxAudioBytes: 512 * 1024 },
 	logger,
 });
+
+const uploadTool = createKnowledgeBaseTools({ store, index, pipeline, uploader })
+	.find((tool) => tool.name === 'kb_upload');
+const uploadFields = uploadTool.output.schema.properties.uploaded.items.properties;
+
+function checkUploadedFields(item) {
+	for (const [key, value] of Object.entries(item)) {
+		check(`uploaded[].${key} 符合输出声明`, uploadFields[key]?.type === typeof value, typeof value);
+	}
+}
 
 function writeSource(name, content) {
 	const p = path.join(work, name);
@@ -94,6 +105,7 @@ console.log('\n[4] 新建库 + 上传文本');
 	});
 	check('上传成功', r.ok === true, JSON.stringify(r).slice(0, 160));
 	check('确实建了库', r.created === true);
+	checkUploadedFields(r.uploaded[0]);
 	check('库名正确', r.kb?.name === '会议记录', r.kb?.name);
 	check('路径是可读的名字路径', /2026 \/ 12月 \/ 周会纪要\.md$/.test(r.uploaded?.[0]?.path || ''), r.uploaded?.[0]?.path);
 	const node = store.getNode(r.uploaded[0].nodeId);
@@ -107,6 +119,7 @@ console.log('\n[5] 上传本地文件');
 	const p2 = writeSource('数据.csv', 'name,qty\nA,1\nB,2\n');
 	const r = await uploader.upload({ paths: [p1, p2], kbId: 'k_up0001', wait: true });
 	check('两个都上传成功', r.ok === true && r.uploaded.length === 2, JSON.stringify(r.uploaded?.map((i) => i.name)));
+	for (const item of r.uploaded) checkUploadedFields(item);
 	check('文件名保留', JSON.stringify(r.uploaded.map((i) => i.name).sort()) === JSON.stringify(['报告.md', '数据.csv'].sort()), JSON.stringify(r.uploaded.map((i) => i.name)));
 	const ready = r.uploaded.every((i) => i.status === 'ready' || i.status === 'pending');
 	check('状态合理', ready, JSON.stringify(r.uploaded.map((i) => i.status)));
